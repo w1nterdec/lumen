@@ -1,0 +1,238 @@
+"""Chat routes — Phase 1 (plan p6/p7/p11).
+
+- POST /conversations — create a conversation
+- GET /conversations — list mine, newest first
+- GET /conversations/{id} — detail + full message history (reconnect/resume:
+  the client re-reads history after a disconnect instead of losing the reply)
+- POST /conversations/{id}/messages — SSE stream of the assistant reply.
+
+Streaming contract (text/event-stream, one JSON object per `data:` line):
+  {"type": "delta", "content": "..."}   — token chunk, append to the bubble
+  {"type": "done", "message_id": ..., "model": ..., "usage": {"prompt_tokens": n, "completion_tokens": n}}
+  {"type": "error", "detail": "..."}    — model call failed; nothing was faked
+
+Every model call is metered into usage_records. The user message is
+persisted before streaming starts; the assistant message is persisted
+after the stream ends, so a disconnect mid-stream never loses the user
+message and the assistant reply can be re-read from history.
+"""
+import json
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..context import build_context_messages, maybe_summarise
+from ..database import get_db
+from ..deps import get_current_user, get_session_factory, scoped_query
+from ..models import Conversation, Message, User
+from ..openrouter import OpenRouterClient, get_openrouter_client
+from ..schemas import (
+    ConversationCreate,
+    ConversationDetailResponse,
+    ConversationResponse,
+    MessageResponse,
+    SendMessageRequest,
+)
+from ..usage import UsageCapExceeded, check_daily_cap, estimate_tokens, record_usage
+
+router = APIRouter(prefix="/conversations", tags=["chat"])
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _conversation_or_404(db: Session, conv_id: str, user: User) -> Conversation:
+    conv = (
+        scoped_query(db, Conversation, user.id)
+        .filter(Conversation.id == conv_id)
+        .first()
+    )
+    if conv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="conversation not found")
+    return conv
+
+
+def _message_out(m: Message) -> MessageResponse:
+    return MessageResponse(
+        id=m.id,
+        role=m.role,
+        content=m.content,
+        model=m.model,
+        created_at=m.created_at.isoformat(),
+    )
+
+
+def _conv_out(db: Session, conv: Conversation, with_messages: bool = False) -> dict:
+    count = (
+        db.query(Message).filter(Message.conversation_id == conv.id).count()
+    )
+    data = {
+        "id": conv.id,
+        "title": conv.title,
+        "summary": conv.summary,
+        "created_at": conv.created_at.isoformat(),
+        "updated_at": conv.updated_at.isoformat(),
+        "message_count": count,
+    }
+    if with_messages:
+        messages = (
+            db.query(Message)
+            .filter(Message.conversation_id == conv.id)
+            .order_by(Message.created_at.asc(), Message.id.asc())
+            .all()
+        )
+        data["messages"] = [_message_out(m).model_dump() for m in messages]
+    return data
+
+
+@router.post("", response_model=ConversationResponse, status_code=status.HTTP_201_CREATED)
+def create_conversation(
+    payload: ConversationCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    conv = Conversation(user_id=current_user.id, title=payload.title)
+    db.add(conv)
+    db.commit()
+    db.refresh(conv)
+    return _conv_out(db, conv)
+
+
+@router.get("", response_model=list[ConversationResponse])
+def list_conversations(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    convs = (
+        scoped_query(db, Conversation, current_user.id)
+        .order_by(Conversation.updated_at.desc())
+        .all()
+    )
+    return [_conv_out(db, c) for c in convs]
+
+
+@router.get("/{conv_id}", response_model=ConversationDetailResponse)
+def get_conversation(
+    conv_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    conv = _conversation_or_404(db, conv_id, current_user)
+    return _conv_out(db, conv, with_messages=True)
+
+
+@router.post("/{conv_id}/messages")
+async def send_message(
+    conv_id: str,
+    payload: SendMessageRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    client: Optional[OpenRouterClient] = Depends(get_openrouter_client),
+    session_factory=Depends(get_session_factory),
+):
+    conv = _conversation_or_404(db, conv_id, current_user)
+    if client is None:
+        # No key configured: a clear 503, never a fake reply.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="model service not configured: set OPENROUTER_API_KEY",
+        )
+    try:
+        # Phase 4 circuit-breaker: refuse new model spend at the cap.
+        check_daily_cap(db, current_user.id)
+    except UsageCapExceeded as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc))
+
+    user_msg = Message(
+        conversation_id=conv.id,
+        user_id=current_user.id,
+        role="user",
+        content=payload.content,
+    )
+    db.add(user_msg)
+    if not conv.title:
+        conv.title = payload.content[:40]
+        db.add(conv)
+    db.commit()
+
+    context = build_context_messages(db, conv)
+    model = settings.openrouter_exec_model
+    user_id = current_user.id
+
+    async def event_gen():
+        sdb = session_factory()
+        try:
+            full = ""
+            usage = None
+            try:
+                async for delta, chunk_usage in client.stream_chat(model, context):
+                    if delta:
+                        full += delta
+                        yield _sse({"type": "delta", "content": delta})
+                    if chunk_usage is not None:
+                        usage = chunk_usage
+            except Exception as exc:  # model/network failure mid-stream
+                yield _sse({"type": "error", "detail": f"model request failed: {exc}"})
+                return
+
+            # Persist the assistant reply + meter the call.
+            conv2 = (
+                sdb.query(Conversation)
+                .filter(Conversation.id == conv.id, Conversation.user_id == user_id)
+                .first()
+            )
+            if conv2 is None:  # conversation deleted mid-stream; still report done
+                yield _sse({"type": "done", "message_id": None, "model": model, "usage": None})
+                return
+            assistant_msg = Message(
+                conversation_id=conv2.id,
+                user_id=user_id,
+                role="assistant",
+                content=full,
+                model=model,
+            )
+            sdb.add(assistant_msg)
+            sdb.commit()
+            sdb.refresh(assistant_msg)
+
+            if usage is None:
+                # Provider sent no usage object: estimate from text length
+                # (documented fallback; exact numbers are used when available).
+                from ..openrouter import ChatUsage
+
+                usage = ChatUsage(
+                    prompt_tokens=estimate_tokens(json.dumps(context, ensure_ascii=False)),
+                    completion_tokens=estimate_tokens(full),
+                )
+            record_usage(sdb, user_id, model, "chat", usage)
+
+            # Rolling summary, best effort — a failure here must not lose
+            # the reply that was already persisted.
+            try:
+                await maybe_summarise(sdb, conv2, client)
+            except Exception:
+                pass
+
+            yield _sse(
+                {
+                    "type": "done",
+                    "message_id": assistant_msg.id,
+                    "model": model,
+                    "usage": {
+                        "prompt_tokens": usage.prompt_tokens,
+                        "completion_tokens": usage.completion_tokens,
+                    },
+                }
+            )
+        finally:
+            sdb.close()
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

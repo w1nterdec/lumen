@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lumen · 登录</title>
+<style>
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#FAFAF9;color:#0C0A09;margin:0;display:grid;place-items:center;min-height:100vh}
+  .card{background:#fff;border:1px solid #E7E5E4;border-radius:20px;padding:28px;width:min(360px,90vw);box-shadow:0 8px 30px -6px rgba(12,10,9,.16)}
+  h1{font-size:24px;margin:0 0 4px}.sub{font-size:13px;color:#57534E;margin:0 0 20px}
+  input{width:100%;height:44px;border:1px solid #E7E5E4;border-radius:12px;padding:0 12px;font-size:14px;margin-bottom:10px;box-sizing:border-box}
+  button{width:100%;height:44px;border:0;border-radius:12px;background:#1C1917;color:#fff;font-size:14px;font-weight:700;cursor:pointer}
+  button.ghost{background:#fff;color:#1C1917;border:1px solid #E7E5E4;margin-top:8px}
+  #err{color:#DC2626;font-size:12px;min-height:16px;margin:4px 0}
+  .note{font-size:11px;color:#78716C;margin-top:14px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Lumen</h1>
+  <p class="sub">登录后进入你的个人 Agent（Phase 0：邮箱 + 密码）</p>
+  <input id="email" type="email" placeholder="邮箱" autocomplete="username">
+  <input id="password" type="password" placeholder="密码（至少 8 位）" autocomplete="current-password">
+  <div id="err"></div>
+  <button id="login">登录</button>
+  <button class="ghost" id="register">没有账号？注册</button>
+  <p class="note">令牌只存在本机（localStorage）。Phase 1 将改为邮箱验证码登录；不要在任何页面输入他人账号的密码。</p>
+</div>
+<script>
+  // API base: same origin in production (Caddy), localhost:8000 in dev.
+  var API = localStorage.getItem('lumen_api_base') || (location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? 'http://localhost:8000' : '');
+  function showErr(t){ document.getElementById('err').textContent = t; }
+  async function auth(path){
+    var email = document.getElementById('email').value.trim();
+    var password = document.getElementById('password').value;
+    if(!email || password.length < 8){ showErr('请输入邮箱和至少 8 位密码'); return; }
+    showErr('');
+    var r = await fetch(API + path, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email: email, password: password})});
+    var d = await r.json().catch(function(){ return {}; });
+    if(!r.ok){ showErr(d.detail || ('请求失败：' + r.status)); return; }
+    localStorage.setItem('lumen_access_token', d.access_token);
+    localStorage.setItem('lumen_refresh_token', d.refresh_token);
+    location.href = 'index.html';
+  }
+  document.getElementById('login').onclick = function(){ auth('/auth/login'); };
+  document.getElementById('register').onclick = function(){ auth('/auth/register'); };
+</script>
+</body>
+</html>

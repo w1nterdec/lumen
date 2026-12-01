@@ -1,0 +1,1 @@
+{"dependencies":{"@capacitor/cli":"^7.0.0","@capacitor/core":"^7.0.0"},"description":"Capacitor shell for Lumen (Phase 0 placeholder). Wraps apps/web; no native plugins yet.","name":"lumen-android","private":true,"scripts":{"open":"cap open android","sync":"cap sync android"},"version":"0.1.0"}

@@ -1,0 +1,128 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lumen}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lumen}
+      POSTGRES_DB: ${POSTGRES_DB:-lumen}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lumen}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [lumen]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [lumen]
+
+  api:
+    build: ./server/api
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen}@postgres:5432/${POSTGRES_DB:-lumen}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      CREDENTIALS_FERNET_KEY: ${CREDENTIALS_FERNET_KEY:-}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_PLAN_MODEL: ${OPENROUTER_PLAN_MODEL:-anthropic/claude-sonnet-4.5}
+      OPENROUTER_EXEC_MODEL: ${OPENROUTER_EXEC_MODEL:-openai/gpt-4o-mini}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      # --- Phase 2: task engine / connectors ---
+      DRIVE_ROOT: /data/drive
+      APPROVAL_TTL_HOURS: ${APPROVAL_TTL_HOURS:-24}
+      CALENDAR_PROVIDER: ${CALENDAR_PROVIDER:-local}
+      DRIVE_PROVIDER: ${DRIVE_PROVIDER:-local}
+      PUSH_PROVIDER: ${PUSH_PROVIDER:-null}
+      # --- Phase 3: browser extraction + scheduler ---
+      NOTES_ROOT: /data/notes
+      DAILY_TOKEN_CAP: ${DAILY_TOKEN_CAP:-100000}
+      BROWSER_MAX_BYTES: ${BROWSER_MAX_BYTES:-1000000}
+      BROWSER_TIMEOUT_SECONDS: ${BROWSER_TIMEOUT_SECONDS:-15}
+      BROWSER_ALLOW_PRIVATE: ${BROWSER_ALLOW_PRIVATE:-false}
+      SCHEDULER_POLL_SECONDS: ${SCHEDULER_POLL_SECONDS:-60}
+    volumes:
+      - drivedata:/data/drive
+      - notesdata:/data/notes
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Run migrations, then start the API.
+    command: >
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    networks: [lumen]
+
+  worker:
+    build:
+      context: .
+      dockerfile: server/worker/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen}@postgres:5432/${POSTGRES_DB:-lumen}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      CREDENTIALS_FERNET_KEY: ${CREDENTIALS_FERNET_KEY:-}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_PLAN_MODEL: ${OPENROUTER_PLAN_MODEL:-anthropic/claude-sonnet-4.5}
+      OPENROUTER_EXEC_MODEL: ${OPENROUTER_EXEC_MODEL:-openai/gpt-4o-mini}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      DRIVE_ROOT: /data/drive
+      NOTES_ROOT: /data/notes
+      DAILY_TOKEN_CAP: ${DAILY_TOKEN_CAP:-100000}
+      CALENDAR_PROVIDER: ${CALENDAR_PROVIDER:-local}
+      DRIVE_PROVIDER: ${DRIVE_PROVIDER:-local}
+      PUSH_PROVIDER: ${PUSH_PROVIDER:-null}
+      BROWSER_MAX_BYTES: ${BROWSER_MAX_BYTES:-1000000}
+      BROWSER_TIMEOUT_SECONDS: ${BROWSER_TIMEOUT_SECONDS:-15}
+      BROWSER_ALLOW_PRIVATE: ${BROWSER_ALLOW_PRIVATE:-false}
+      SCHEDULER_POLL_SECONDS: ${SCHEDULER_POLL_SECONDS:-60}
+    volumes:
+      - drivedata:/data/drive
+      - notesdata:/data/notes
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [lumen]
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      # Local only for Phase 0. No real domain, no public TLS yet.
+      # On a real host, set LUMEN_DOMAIN and use the Caddyfile's
+      # automatic-HTTPS block (see infra/caddy/Caddyfile).
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [api]
+    networks: [lumen]
+
+volumes:
+  pgdata:
+  redisdata:
+  caddydata:
+  drivedata:
+  notesdata:
+
+networks:
+  lumen:
