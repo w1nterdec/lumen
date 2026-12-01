@@ -24,3 +24,6 @@ apps/web/android/.idea/
 
 # 运行时数据（本地库/云盘文件/笔记）
 server/api/data/
+
+# 助手工作目录（项目记忆、临时产物）
+.workbuddy/
