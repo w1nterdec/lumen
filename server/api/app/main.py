@@ -13,6 +13,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from .logging_config import configure_logging
 from .routers import (
@@ -33,6 +34,21 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Lumen API", version="0.5.0", lifespan=lifespan)
+
+# CORS：Web（同域部署时其实用不到）与 Capacitor APK（origin 为 https://localhost / capacitor://localhost）
+# 必须显式列出，默认只放行本地壳与开发端口。
+from .config import settings as _settings  # noqa: E402
+
+_cors = [o.strip() for o in (_settings.cors_origins or "").split(",") if o.strip()]
+if _cors:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["*"],
+    )
 
 app.include_router(health.router)
 app.include_router(auth.router)

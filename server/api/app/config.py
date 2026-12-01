@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # Dev-only default is generated at runtime if unset and NEVER used in production.
     credentials_fernet_key: str = ""
 
+    # 允许的浏览器来源（逗号分隔）。Capacitor APK 的 origin 是 https://localhost。
+    cors_origins: str = "https://localhost,capacitor://localhost,http://localhost:5173,http://127.0.0.1:5173"
+
     api_host: str = "0.0.0.0"
     api_port: int = 8000
 

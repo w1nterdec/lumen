@@ -9,3 +9,10 @@ node_modules/
 dist/
 .pytest_cache/
 .DS_Store
+
+# Capacitor / Android build artifacts
+apps/web/android/.gradle/
+apps/web/android/build/
+apps/web/android/app/build/
+apps/web/android/local.properties
+apps/web/android/.idea/
