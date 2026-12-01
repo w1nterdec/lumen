@@ -154,28 +154,45 @@ export type Conversation = { id: string; title?: string | null; summary?: string
 export type Msg = { id: string; role: string; content: string; created_at?: string };
 export type TaskStep = {
   id: string;
+  seq?: number;
+  kind?: string;
   status: string;
-  action?: string;
-  output?: string | null;
+  action?: string | null;
+  target?: string | null;
+  summary?: string | null;
+  output?: unknown;
   error?: string | null;
+  undone?: boolean;
 };
 export type Task = {
   id: string;
   status: string;
+  /** 后端 TaskResponse 用 title；prompt 是早期 mock 的字段，保留兼容 */
+  title?: string;
   prompt?: string;
+  conversation_id?: string | null;
   created_at?: string;
+  updated_at?: string;
   steps?: TaskStep[];
 };
+/** 与后端 ApprovalCardResponse 一致 */
 export type Approval = {
   id: string;
+  task_id?: string | null;
+  step_id?: string | null;
   action: string;
-  target?: string;
-  status: string;
-  level?: string | number;
-  params?: unknown;
-  diff?: string | null;
-  revocable?: boolean;
-  created_at?: string;
+  target: string;
+  risk_level: string; // L0–L3
+  params?: Record<string, unknown>;
+  diff?: { before?: unknown; after?: unknown } | null;
+  revocable: boolean;
+  revoke_window_hours?: number;
+  rejection_effect?: string | null;
+  requires_second_confirm?: boolean;
+  decision: string; // pending | approved_once | approved_always | rejected
+  scope?: string | null;
+  expires_at?: string | null;
+  created_at: string;
 };
 
 /* ---------- SSE 流式聊天 ---------- */
@@ -242,12 +259,18 @@ export async function streamMessage(
   }
 }
 
+/**
+ * 后端 /drive/files 接的是 JSON { path, content, source }，不是 multipart。
+ * 目前只支持文本文件：二进制强行按 UTF-8 读会损坏，宁可明确报错。
+ */
 export async function uploadFile(file: File, signal?: AbortSignal) {
-  const fd = new FormData();
-  fd.append("file", file);
-  return api<{ id: string; name?: string; size?: number }>("/drive/files", {
+  if (file.type && !/^(text\/|application\/(json|xml|javascript)|.*\+json$)/.test(file.type)) {
+    throw new ApiError(0, "当前后端只支持文本文件（.txt/.md/.json 等）");
+  }
+  const content = await file.text();
+  return api<{ id: string; name: string; size_bytes: number }>("/drive/files", {
     method: "POST",
-    raw: fd,
+    body: { path: file.name, content, source: "upload" },
     signal,
     timeout: 120_000,
   });

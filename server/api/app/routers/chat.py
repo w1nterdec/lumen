@@ -19,9 +19,11 @@ message and the assistant reply can be re-read from history.
 import json
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from ..config import settings
 from ..context import build_context_messages, maybe_summarise
@@ -66,17 +68,32 @@ def _message_out(m: Message) -> MessageResponse:
     )
 
 
-def _conv_out(db: Session, conv: Conversation, with_messages: bool = False) -> dict:
-    count = (
-        db.query(Message).filter(Message.conversation_id == conv.id).count()
-    )
+def _conv_out(
+    db: Session,
+    conv: Conversation,
+    with_messages: bool = False,
+    message_count: int | None = None,
+) -> dict:
+    """Serialise one conversation.
+
+    ``message_count`` is passed in by callers that already know it —
+    the list endpoint counts every conversation in one GROUP BY, so
+    the old per-row ``COUNT(*)`` (N+1) is gone.
+    """
+    if message_count is None:
+        message_count = (
+            db.query(func.count(Message.id))
+            .filter(Message.conversation_id == conv.id)
+            .scalar()
+            or 0
+        )
     data = {
         "id": conv.id,
         "title": conv.title,
         "summary": conv.summary,
         "created_at": conv.created_at.isoformat(),
         "updated_at": conv.updated_at.isoformat(),
-        "message_count": count,
+        "message_count": message_count,
     }
     if with_messages:
         messages = (
@@ -86,6 +103,7 @@ def _conv_out(db: Session, conv: Conversation, with_messages: bool = False) -> d
             .all()
         )
         data["messages"] = [_message_out(m).model_dump() for m in messages]
+        data["message_count"] = len(messages)
     return data
 
 
@@ -106,13 +124,32 @@ def create_conversation(
 def list_conversations(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    limit: int = Query(100, ge=1, le=500, description="返回条数上限"),
+    offset: int = Query(0, ge=0),
 ):
+    """Mine, newest first.
+
+    One query for the page, one GROUP BY for all message counts —
+    previously this ran an extra COUNT(*) per conversation.
+    """
     convs = (
         scoped_query(db, Conversation, current_user.id)
         .order_by(Conversation.updated_at.desc())
+        .limit(limit)
+        .offset(offset)
         .all()
     )
-    return [_conv_out(db, c) for c in convs]
+    if not convs:
+        return []
+
+    ids = [c.id for c in convs]
+    counts = dict(
+        db.query(Message.conversation_id, func.count(Message.id))
+        .filter(Message.conversation_id.in_(ids))
+        .group_by(Message.conversation_id)
+        .all()
+    )
+    return [_conv_out(db, c, message_count=counts.get(c.id, 0)) for c in convs]
 
 
 @router.get("/{conv_id}", response_model=ConversationDetailResponse)
@@ -125,6 +162,26 @@ def get_conversation(
     return _conv_out(db, conv, with_messages=True)
 
 
+def _prepare_turn(db: Session, conv_id: str, user: User, content: str):
+    """Blocking part of a chat turn: quota check, persist the user
+    message, assemble the model context.
+
+    Kept as a plain function so the async route can push it to a worker
+    thread — running these DB calls on the event loop serialised every
+    concurrent request behind the slowest query.
+    """
+    conv = _conversation_or_404(db, conv_id, user)
+    check_daily_cap(db, user.id)  # may raise UsageCapExceeded
+
+    db.add(Message(conversation_id=conv.id, user_id=user.id, role="user", content=content))
+    if not conv.title:
+        conv.title = content[:40]
+        db.add(conv)
+    db.commit()
+
+    return conv, build_context_messages(db, conv)
+
+
 @router.post("/{conv_id}/messages")
 async def send_message(
     conv_id: str,
@@ -134,32 +191,21 @@ async def send_message(
     client: Optional[OpenRouterClient] = Depends(get_openrouter_client),
     session_factory=Depends(get_session_factory),
 ):
-    conv = _conversation_or_404(db, conv_id, current_user)
     if client is None:
         # No key configured: a clear 503, never a fake reply.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="model service not configured: set OPENROUTER_API_KEY",
         )
+
     try:
         # Phase 4 circuit-breaker: refuse new model spend at the cap.
-        check_daily_cap(db, current_user.id)
+        conv, context = await run_in_threadpool(
+            _prepare_turn, db, conv_id, current_user, payload.content
+        )
     except UsageCapExceeded as exc:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc))
 
-    user_msg = Message(
-        conversation_id=conv.id,
-        user_id=current_user.id,
-        role="user",
-        content=payload.content,
-    )
-    db.add(user_msg)
-    if not conv.title:
-        conv.title = payload.content[:40]
-        db.add(conv)
-    db.commit()
-
-    context = build_context_messages(db, conv)
     model = settings.openrouter_exec_model
     user_id = current_user.id
 

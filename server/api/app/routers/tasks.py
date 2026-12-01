@@ -6,7 +6,7 @@ first write step that needs approval. pause / resume / cancel /
 retry follow the seven-state machine in engine.py — illegal
 transitions are 409, never silently accepted.
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -103,10 +103,23 @@ async def create_task_endpoint(
 
 
 @router.get("", response_model=list[TaskResponse])
-def list_tasks(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_tasks(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    """Light list: no steps (a task detail call carries those).
+
+    Keeping steps out of the list is what makes it one cheap indexed
+    query — the frontend fetches /tasks/{id} when a card is expanded.
+    """
     tasks = (
         scoped_query(db, Task, current_user.id)
-        .order_by(Task.created_at.desc()).all()
+        .order_by(Task.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+        .all()
     )
     return [_task_out(t) for t in tasks]
 

@@ -8,6 +8,7 @@ venv/
 node_modules/
 dist/
 .pytest_cache/
+.pytest-run*/
 .DS_Store
 
 # TypeScript / Vite 的编译中间产物（曾经被误提交，导致修改 vite.config.ts 不生效）

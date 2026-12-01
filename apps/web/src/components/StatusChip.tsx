@@ -33,14 +33,25 @@ export function taskLabel(status: string): string {
   return TASK_LABEL[status] || status;
 }
 
-/** 审批状态徽章。 */
+/** 审批状态徽章。后端 decision 是 approved_once / approved_always / rejected / pending。 */
+const APPROVAL_LABEL: Record<string, string> = {
+  pending: "待处理",
+  approved_once: "已批准一次",
+  approved_always: "已永久授权",
+  rejected: "已拒绝",
+};
+const APPROVAL_TONE: Record<string, string> = {
+  pending: "warn",
+  approved_once: "ok",
+  approved_always: "ok",
+  rejected: "bad",
+};
+
 export function ApprovalStatus({ status }: { status: string }) {
-  const tone = status === "approved" ? "ok" : status === "pending" ? "warn" : "bad";
-  const label = status === "approved" ? "已批准" : status === "pending" ? "待处理" : "已拒绝";
   return (
-    <span className={`chip ${tone}`}>
+    <span className={`chip ${APPROVAL_TONE[status] || "mute"}`}>
       <span className="dot" />
-      {label}
+      {APPROVAL_LABEL[status] || status}
     </span>
   );
 }

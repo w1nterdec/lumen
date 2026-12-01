@@ -10,7 +10,15 @@ import { fmt } from "../lib/format";
 
 type Tab = "pending" | "history";
 
-const isL3 = (a: Approval) => String(a.level).toUpperCase() === "L3";
+const isL3 = (a: Approval) => String(a.risk_level).toUpperCase() === "L3";
+const pendingCard = (a: Approval) => a.decision === "pending";
+
+/** diff 是 { before, after }，值可能是字符串或对象，别再 String() 出 [object Object]。 */
+function pretty(v: unknown): string {
+  if (v === null || v === undefined) return "（无）";
+  if (typeof v === "string") return v;
+  return JSON.stringify(v, null, 2);
+}
 
 export default function Approvals() {
   const toast = useToast().push;
@@ -40,10 +48,16 @@ export default function Approvals() {
   ) {
     if (busyId) return;
 
-    // L3 第一次点击只是「举起来」，第二次才落刀
+    // L3 第一次点击只是「举起来」，第二次才落刀。后端同样校验 second_confirm，
+    // 不能靠隐藏按钮绕过。
     if (approve && isL3(a) && confirmId !== a.id) {
       setConfirmId(a.id);
       toast("L3 高危动作：再点一次确认执行");
+      return;
+    }
+    // 后端明确拒绝 L3 的「总是允许」，前端也不该给这个按钮。
+    if (approve && scope === "always" && isL3(a)) {
+      toast("L3 动作不允许永久授权", true);
       return;
     }
 
@@ -122,25 +136,26 @@ export default function Approvals() {
                 {a.target && <div className="dim mono" style={{ marginTop: 3 }}>{a.target}</div>}
               </div>
               <div className="row" style={{ gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                {a.level && <span className={`chip ${isL3(a) ? "bad" : "mute"}`}>{String(a.level)}</span>}
-                {a.revocable && <span className="chip warn">可撤销</span>}
+                <span className={`chip ${isL3(a) ? "bad" : "mute"}`}>{a.risk_level || "—"}</span>
+                {a.revocable && pendingCard(a) && <span className="chip warn">可撤销</span>}
                 <span className="faint mono">{fmt(a.created_at)}</span>
               </div>
             </div>
 
             {a.diff && (
-              <div className="diff" style={{ marginTop: 12 }}>
-                {String(a.diff)
-                  .split("\n")
-                  .map((line, i) => (
-                    <div key={i} className={line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : ""}>
-                      {line}
-                    </div>
-                  ))}
+              <div className="diff-pair" style={{ marginTop: 12 }}>
+                <div className="diff-head">之前</div>
+                <pre className="diff">{pretty((a.diff as any).before)}</pre>
+                <div className="diff-head">之后</div>
+                <pre className="diff add">{pretty((a.diff as any).after)}</pre>
               </div>
             )}
+            {!a.diff && !!a.params && Object.keys(a.params).length > 0 && (
+              <pre className="diff" style={{ marginTop: 12 }}>{pretty(a.params)}</pre>
+            )}
+            {a.rejection_effect && <div className="faint" style={{ marginTop: 10 }}>{a.rejection_effect}</div>}
 
-            {tab === "pending" && a.status === "pending" && (
+            {tab === "pending" && pendingCard(a) && (
               <div className="actions">
                 <button
                   className={`btn sm ${confirmId === a.id ? "danger" : "primary"}`}
@@ -151,14 +166,17 @@ export default function Approvals() {
                   {busyId === a.id && <span className="spinner" aria-hidden="true" />}
                   {confirmId === a.id ? "再点一次确认" : "允许"}
                 </button>
-                <button
-                  className="btn sm ghost"
-                  type="button"
-                  disabled={busyId === a.id}
-                  onClick={() => decide(a, true, "always")}
-                >
-                  总是允许
-                </button>
+                {!isL3(a) && (
+                  <button
+                    className="btn sm ghost"
+                    type="button"
+                    disabled={busyId === a.id}
+                    onClick={() => decide(a, true, "always")}
+                    title="L3 动作不允许永久授权"
+                  >
+                    总是允许
+                  </button>
+                )}
                 <button className="btn sm" type="button" disabled={busyId === a.id} onClick={() => decide(a, false, "once", false)}>
                   拒绝
                 </button>
@@ -173,11 +191,11 @@ export default function Approvals() {
               </div>
             )}
 
-            {tab === "history" && a.status !== "pending" && (
+            {tab === "history" && !pendingCard(a) && (
               <div className="row-wrap" style={{ marginTop: 12 }}>
-                <ApprovalStatus status={a.status} />
-                {/* 能不能撤销由后端的 revocable 决定，前端不再自作主张显示按钮 */}
-                {a.revocable && (
+                <ApprovalStatus status={a.decision} />
+                {/* 后端只有「总是允许」的授权能被撤销；历史里的一次性批准不该有这个按钮 */}
+                {a.revocable && a.decision === "approved_always" && (
                   <button className="btn ghost sm" type="button" disabled={busyId === a.id} onClick={() => revoke(a)}>
                     撤销授权
                   </button>

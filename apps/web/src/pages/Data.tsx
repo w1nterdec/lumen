@@ -75,6 +75,7 @@ export default function Data() {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [when, setWhen] = useState("");
+  const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -86,6 +87,7 @@ export default function Data() {
     setOpen(false);
     setDraft("");
     setWhen("");
+    setTo("");
   }
 
   async function create() {
@@ -97,16 +99,20 @@ export default function Data() {
         await api("/todos", { method: "POST", body: { title: t } });
       } else if (tab === "calendar") {
         const start = when ? new Date(when) : new Date(Date.now() + 3_600_000);
+        // 后端字段是 start_at / end_at，不是 start / end
         await api("/calendar/events", {
           method: "POST",
-          body: { title: t, start: start.toISOString(), end: new Date(start.getTime() + 3_600_000).toISOString() },
+          body: { title: t, start_at: start.toISOString(), end_at: new Date(start.getTime() + 3_600_000).toISOString() },
         });
       } else if (tab === "notes") {
         await api("/notes", { method: "POST", body: { title: t, content: "" } });
       } else if (tab === "memories") {
         await api("/memories", { method: "POST", body: { kind: "fact", content: t } });
       } else if (tab === "mail") {
-        await api("/mail/drafts", { method: "POST", body: { subject: t, body: "" } });
+        // 后端要求 to 是邮箱数组，且至少一位收件人
+        const recipients = to.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+        if (!recipients.length) throw new Error("请填写收件人邮箱");
+        await api("/mail/drafts", { method: "POST", body: { to: recipients, subject: t, body: "" } });
       }
       toast("已创建");
       closeSheet();
@@ -203,9 +209,11 @@ export default function Data() {
               )}
               <div className="row-wrap" style={{ marginTop: 6, gap: 8 }}>
                 {r.kind && <span className="chip mute">{KIND_TEXT[r.kind] || String(r.kind)}</span>}
-                {r.size != null && <span className="faint mono">{bytes(r.size)}</span>}
+                {r.size_bytes != null && <span className="faint mono">{bytes(r.size_bytes)}</span>}
+                {/* 待办后端给的是 done 布尔，没有 status 字段 */}
+                {tab === "todos" && <span className={`chip ${r.done ? "ok" : "mute"}`}>{r.done ? "已完成" : "未完成"}</span>}
                 {/* 已知状态翻译成中文；未知枚举原样兜底，不至于信息丢失 */}
-                {r.status && <span className="chip mute">{STATUS_TEXT[r.status] || String(r.status)}</span>}
+                {tab !== "todos" && r.status && <span className="chip mute">{STATUS_TEXT[r.status] || String(r.status)}</span>}
               </div>
             </div>
           );
@@ -242,6 +250,22 @@ export default function Data() {
                 type="datetime-local"
                 value={when}
                 onChange={(e) => setWhen(e.target.value)}
+              />
+            </>
+          )}
+          {tab === "mail" && (
+            <>
+              <label className="label" htmlFor="new-to">
+                收件人（多个用逗号分隔）
+              </label>
+              <input
+                id="new-to"
+                className="input"
+                type="email"
+                placeholder="someone@example.com"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+                required
               />
             </>
           )}

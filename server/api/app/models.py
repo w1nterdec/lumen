@@ -98,7 +98,11 @@ class Conversation(Base):
     user = relationship("User", back_populates="conversations")
     messages = relationship("Message", back_populates="conversation", cascade="all, delete-orphan")
 
-    __table_args__ = (Index("ix_conversations_user_created", "user_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_conversations_user_created", "user_id", "created_at"),
+        # 会话列表按 updated_at 倒序取，只按 created_at 建索引会退化成排序
+        Index("ix_conversations_user_updated", "user_id", "updated_at"),
+    )
 
 
 class Message(Base):
@@ -116,6 +120,11 @@ class Message(Base):
 
     conversation = relationship("Conversation", back_populates="messages")
 
+    __table_args__ = (
+        # 取最近 N 条上下文 / 读历史都按 (会话, 时间) 过滤+排序
+        Index("ix_messages_conv_created", "conversation_id", "created_at"),
+    )
+
 
 class Task(Base):
     __tablename__ = "tasks"
@@ -130,6 +139,11 @@ class Task(Base):
 
     user = relationship("User", back_populates="tasks")
     steps = relationship("TaskStep", back_populates="task", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        Index("ix_tasks_user_created", "user_id", "created_at"),
+        Index("ix_tasks_user_status", "user_id", "status"),
+    )
 
 
 class TaskStep(Base):
@@ -186,6 +200,11 @@ class Approval(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    __table_args__ = (
+        # 待处理 / 历史两个列表都是 (user, decision) 过滤 + created_at 排序
+        Index("ix_approvals_user_decision_created", "user_id", "decision", "created_at"),
+    )
+
 
 class Connector(Base):
     __tablename__ = "connectors"
@@ -237,6 +256,8 @@ class File(Base):
     recycle_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
+    __table_args__ = (Index("ix_files_user_created", "user_id", "created_at"),)
+
 
 class Memory(Base):
     """Long-term user memory — visible, editable and deletable by the user."""
@@ -252,6 +273,8 @@ class Memory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
 
+    __table_args__ = (Index("ix_memories_user_created", "user_id", "created_at"),)
+
 
 class Todo(Base):
     """Lumen-owned todos (Phase 2, plan p9: self-built store first)."""
@@ -266,6 +289,8 @@ class Todo(Base):
     source: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+    __table_args__ = (Index("ix_todos_user_created", "user_id", "created_at"),)
 
 
 class CalendarEvent(Base):
@@ -289,6 +314,7 @@ class CalendarEvent(Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "idempotency_key", name="uq_calendar_events_user_idem"),
+        Index("ix_calendar_events_user_start", "user_id", "start_at"),
     )
 
 
@@ -310,6 +336,8 @@ class Note(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
 
+    __table_args__ = (Index("ix_notes_user_created", "user_id", "created_at"),)
+
 
 class AuditLog(Base):
     """Append-only. Never updated or deleted by application code."""
@@ -325,6 +353,8 @@ class AuditLog(Base):
     result: Mapped[str] = mapped_column(String(20), nullable=False)  # ok | denied | failed
     detail_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+    __table_args__ = (Index("ix_audit_logs_user_created", "user_id", "created_at"),)
 
 
 class UsageRecord(Base):
@@ -384,6 +414,8 @@ class EmailDraft(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+    __table_args__ = (Index("ix_email_drafts_user_created", "user_id", "created_at"),)
 
 
 class Schedule(Base):

@@ -385,6 +385,7 @@
 }
 
 .diff {
+  margin: 0;
   padding: 11px 13px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
@@ -395,9 +396,18 @@
   color: var(--ink-dim);
   overflow-x: auto;
   white-space: pre-wrap;
+  word-break: break-word;
 }
-.diff .add { color: var(--ok); }
-.diff .del { color: #f0a294; }
+.diff-head {
+  margin: 8px 0 5px;
+  font-size: var(--t-11);
+  letter-spacing: 0.12em;
+  color: var(--brass);
+  opacity: 0.85;
+}
+.diff-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.diff.add, .diff .add { color: var(--ok); }
+.diff.del, .diff .del { color: #f0a294; }
 
 /* ==================== 登录 ==================== */
 .login-wrap {

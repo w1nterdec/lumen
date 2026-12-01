@@ -16,6 +16,7 @@
 import hashlib
 import json
 import shutil
+from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
@@ -97,38 +98,71 @@ def export_me(current_user: User = Depends(get_current_user), db: Session = Depe
     """
     uid = current_user.id
     convs = scoped_query(db, Conversation, uid).order_by(Conversation.created_at.asc()).all()
-    conversations = []
-    for c in convs:
-        msgs = (
-            db.query(Message).filter(Message.conversation_id == c.id)
-            .order_by(Message.created_at.asc()).all()
-        )
-        conversations.append({
-            "id": c.id, "title": c.title, "summary": c.summary,
+    tasks = scoped_query(db, Task, uid).order_by(Task.created_at.asc()).all()
+
+    # 批量取 message / step：原来是「每个会话查一次、每个任务查一次」，
+    # 100 个会话的导出要发 100+ 条 SQL。现在固定 2 条。
+    msgs_by_conv: dict[str, list[Message]] = defaultdict(list)
+    conv_ids = [c.id for c in convs]
+    if conv_ids:
+        for m in (
+            db.query(Message)
+            .filter(Message.conversation_id.in_(conv_ids))
+            .order_by(Message.created_at.asc())
+            .all()
+        ):
+            msgs_by_conv[m.conversation_id].append(m)
+
+    steps_by_task: dict[str, list[TaskStep]] = defaultdict(list)
+    task_ids = [t.id for t in tasks]
+    if task_ids:
+        for s in (
+            db.query(TaskStep)
+            .filter(TaskStep.task_id.in_(task_ids))
+            .order_by(TaskStep.seq.asc())
+            .all()
+        ):
+            steps_by_task[s.task_id].append(s)
+
+    conversations = [
+        {
+            "id": c.id,
+            "title": c.title,
+            "summary": c.summary,
             "created_at": c.created_at.isoformat(),
             "messages": [
-                {"id": m.id, "role": m.role, "content": m.content,
-                 "model": m.model, "created_at": m.created_at.isoformat()}
-                for m in msgs
+                {
+                    "id": m.id,
+                    "role": m.role,
+                    "content": m.content,
+                    "model": m.model,
+                    "created_at": m.created_at.isoformat(),
+                }
+                for m in msgs_by_conv.get(c.id, [])
             ],
-        })
-    tasks = scoped_query(db, Task, uid).order_by(Task.created_at.asc()).all()
-    task_list = []
-    for t in tasks:
-        steps = (
-            db.query(TaskStep).filter(TaskStep.task_id == t.id)
-            .order_by(TaskStep.seq.asc()).all()
-        )
-        task_list.append({
-            "id": t.id, "title": t.title, "status": t.status.value,
+        }
+        for c in convs
+    ]
+
+    task_list = [
+        {
+            "id": t.id,
+            "title": t.title,
+            "status": t.status.value,
             "created_at": t.created_at.isoformat(),
             "steps": [
-                {"seq": s.seq, "kind": s.kind, "status": s.status.value,
-                 "input": json.loads(s.input_json) if s.input_json else None,
-                 "output": json.loads(s.output_json) if s.output_json else None}
-                for s in steps
+                {
+                    "seq": s.seq,
+                    "kind": s.kind,
+                    "status": s.status.value,
+                    "input": json.loads(s.input_json) if s.input_json else None,
+                    "output": json.loads(s.output_json) if s.output_json else None,
+                }
+                for s in steps_by_task.get(t.id, [])
             ],
-        })
+        }
+        for t in tasks
+    ]
     payload = {
         "exported_at": _now().isoformat(),
         "service": "lumen",
