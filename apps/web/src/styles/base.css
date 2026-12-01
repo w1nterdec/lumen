@@ -19,42 +19,50 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: var(--fs-15) / 1.6 var(--font-body);
+  font: var(--t-15) / 1.62 var(--font-sans);
+  letter-spacing: 0.004em;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
   overscroll-behavior: none;
 }
 
-/* ---------- 氛围层 ---------- */
+::selection {
+  background: rgba(201, 160, 99, 0.28);
+  color: #fff;
+}
+
+/* ---------- 氛围层 ----------
+   只留三束极低浓度的光：顶部冷光当环境光，左下一点黄铜暖光当「灯」，
+   再加 2.5% 颗粒。不要大面积暖色，那会让整个界面发黄发脏。 */
 .mesh {
   position: fixed;
-  inset: -20%;
+  inset: -12%;
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(46% 38% at 20% 14%, rgba(216, 166, 87, 0.3), transparent 68%),
-    radial-gradient(50% 42% at 84% 22%, rgba(143, 185, 168, 0.2), transparent 70%),
-    radial-gradient(56% 46% at 52% 96%, rgba(96, 120, 176, 0.26), transparent 72%),
-    radial-gradient(34% 30% at 78% 68%, rgba(216, 166, 87, 0.12), transparent 74%);
-  filter: blur(34px) saturate(125%);
-  animation: drift 34s var(--ease) infinite alternate;
+    /* 暗角：四角压暗，让中间的内容有纵深，不然大屏就是一块死黑 */
+    radial-gradient(120% 92% at 50% 38%, transparent 46%, rgba(0, 0, 0, 0.55) 100%),
+    radial-gradient(72% 56% at 50% -20%, rgba(124, 146, 190, 0.13), transparent 70%),
+    radial-gradient(44% 40% at 6% 94%, rgba(201, 160, 99, 0.085), transparent 72%),
+    radial-gradient(38% 34% at 98% 42%, rgba(111, 191, 152, 0.045), transparent 74%);
+  filter: blur(46px) saturate(105%);
+  animation: drift 46s var(--ease) infinite alternate;
 }
 @keyframes drift {
   0% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(-3%, 2%, 0) scale(1.06); }
-  100% { transform: translate3d(3%, -2%, 0) scale(1.02); }
+  100% { transform: translate3d(-1.4%, 1.2%, 0) scale(1.03); }
 }
 
-/* 颗粒：给玻璃一点材质，避免「塑料感」 */
+/* 颗粒：给纯色面一点材质，不然大屏上像 PPT */
 .grain::after {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 /* ---------- 应用骨架 ---------- */
@@ -81,50 +89,79 @@ body {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: calc(var(--safe-t) + 18px) var(--gutter) calc(112px + var(--safe-b));
+  padding: calc(var(--safe-t) + 22px) var(--gutter) calc(104px + var(--safe-b));
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
 }
-.page::-webkit-scrollbar { width: 6px; }
+.page::-webkit-scrollbar { width: 10px; }
 .page::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 6px;
+  border: 3px solid transparent;
+  background-clip: content-box;
 }
+.page::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.18); background-clip: content-box; }
 .page::-webkit-scrollbar-track { background: transparent; }
 
-/* ---------- 排版 ---------- */
+/* ---------- 排版 ----------
+   标题走细衬线：粗宋体像教科书，400 字重的大字号才有编辑感。
+   正文一律无衬线，中文小字号靠苹方/鸿蒙更清楚。 */
 h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 600;
-  letter-spacing: -0.015em;
 }
 h1 {
-  font-family: var(--font-display);
-  font-size: var(--fs-display);
-  line-height: 1.18;
-  letter-spacing: -0.02em;
-  font-weight: 600;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: var(--t-h1);
+  line-height: 1.24;
+  letter-spacing: 0.004em;
 }
-h2 { font-size: var(--fs-17); }
-h3 { font-size: var(--fs-15); }
+h2 {
+  font-size: var(--t-16);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+h3 {
+  font-size: var(--t-15);
+  font-weight: 550;
+  letter-spacing: -0.005em;
+}
 p { margin: 0; }
 
 .dim { color: var(--ink-dim); }
 .faint { color: var(--ink-faint); }
 .mono {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--t-12);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
   letter-spacing: -0.01em;
 }
-.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 
+/* 小标题：前面一根黄铜短线，代替原来那种飘着的小灰字 */
 .eyebrow {
-  font-size: var(--fs-11);
-  letter-spacing: 0.16em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-11);
+  font-weight: 500;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--ink-faint);
+}
+.eyebrow::before {
+  content: "";
+  width: 14px;
+  height: 1px;
+  background: var(--brass);
+  opacity: 0.75;
+  flex: none;
 }
 
 .sr-only {
@@ -142,31 +179,30 @@ p { margin: 0; }
 /* 键盘用户的第一站 */
 .skip-link {
   position: fixed;
-  top: calc(var(--safe-t) + 8px);
+  top: calc(var(--safe-t) + 10px);
   left: 50%;
-  transform: translate(-50%, -160%);
+  transform: translate(-50%, -180%);
   z-index: 100;
   padding: 10px 18px;
-  border-radius: var(--r-pill);
-  background: var(--gold);
+  border-radius: var(--r-sm);
+  background: var(--brass);
   color: var(--ink-on-accent);
-  font-size: var(--fs-13);
-  font-weight: 700;
+  font-size: var(--t-13);
+  font-weight: 600;
   text-decoration: none;
-  transition: transform var(--t) var(--ease);
+  transition: transform var(--d-2) var(--ease-out);
 }
 .skip-link:focus-visible { transform: translate(-50%, 0); }
 
-/* ---------- 焦点：全站统一的可见描边 ---------- */
+/* ---------- 焦点：全站统一黄铜描边 ---------- */
 :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--brass);
   outline-offset: 2px;
 }
-/* 鼠标点击时不出现描边，键盘操作时一定出现 */
 :where(button, a, [role="button"]):focus:not(:focus-visible) { outline: none; }
 
 /* ---------- 布局工具 ---------- */
-.stack { display: flex; flex-direction: column; gap: 10px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
 .row { display: flex; align-items: center; gap: 10px; }
 .row-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .spread {
@@ -179,7 +215,6 @@ p { margin: 0; }
 .grow { flex: 1; min-width: 0; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 按断点显隐：移动端只要一个「历史」入口，桌面端有常驻侧栏 */
 @media (min-width: 1180px) {
   .only-narrow { display: none !important; }
 }
@@ -189,7 +224,10 @@ p { margin: 0; }
 
 /* ---------- 桌面：底部胶囊 → 左侧竖排导航 ---------- */
 @media (min-width: 1024px) {
-  :root { --rail-w: 232px; --gutter: 32px; }
+  :root {
+    --rail-w: 244px;
+    --gutter: 36px;
+  }
 
   .app {
     display: grid;
@@ -202,17 +240,18 @@ p { margin: 0; }
     grid-row: 1;
     min-width: 0;
   }
-  .page { padding-bottom: calc(var(--sp-6) + var(--safe-b)); }
+  .page { padding-bottom: calc(var(--s-7) + var(--safe-b)); }
 }
 
-/* ---------- 降级：不支持 backdrop-filter 时给实色，别让玻璃变透明 ---------- */
+/* ---------- 降级：不支持 backdrop-filter 时给实色 ---------- */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass,
   .tabbar,
   .composer,
   .sheet-panel,
-  .toast {
-    background: #171a21;
+  .toast,
+  .conv-aside {
+    background: var(--surface-2);
   }
 }
 

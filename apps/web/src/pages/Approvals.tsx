@@ -115,7 +115,7 @@ export default function Approvals() {
 
       <div className="stack">
         {rows.map((a) => (
-          <article key={a.id} className="item approval">
+          <article key={a.id} className={`item approval ${isL3(a) ? "risk" : ""}`}>
             <div className="spread" style={{ alignItems: "flex-start" }}>
               <div className="grow">
                 <h3 style={{ fontWeight: 600 }}>{a.action}</h3>

@@ -208,21 +208,15 @@ export default function Me() {
                 {limit > 0 && (
                   <>
                     <div
-                      style={{ marginTop: 10, height: 6, borderRadius: 3, background: "rgba(255,255,255,.08)", overflow: "hidden" }}
+                      className="meter"
+                      data-high={pct >= 90}
                       role="progressbar"
                       aria-valuenow={pct}
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-label="今日额度使用率"
                     >
-                      <div
-                        style={{
-                          width: `${pct}%`,
-                          height: "100%",
-                          background: pct >= 90 ? "var(--danger)" : "linear-gradient(90deg, var(--gold), var(--gold-soft))",
-                          transition: "width var(--t-slow) var(--ease)",
-                        }}
-                      />
+                      <i style={{ width: `${pct}%` }} />
                     </div>
                     <div className="faint mono" style={{ marginTop: 8 }}>
                       免费额度 {limit} · 已用 {pct}%

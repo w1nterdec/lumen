@@ -29,9 +29,7 @@ export function Empty({ title, children }: { title?: React.ReactNode; children?:
 export function ErrorState({ error, onRetry }: { error: string; onRetry?: () => void }) {
   return (
     <div className="state-error" role="alert">
-      <div className="dim" style={{ fontSize: 13 }}>
-        没能取到数据
-      </div>
+      <div className="title">没能取到数据</div>
       <div className="msg">{error}</div>
       {onRetry && (
         <button className="btn sm" onClick={onRetry} type="button">

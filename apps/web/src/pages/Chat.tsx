@@ -269,22 +269,46 @@ export default function Chat() {
             ) : !items.length && !live ? (
               <Empty title="说点什么，Lumen 会接着你的上下文">它记得你上次聊到哪一步</Empty>
             ) : (
-              items.map((m) =>
-                m.failed ? (
-                  <div key={m.id} className="bubble failed">
-                    {m.content}
-                    <button className="retry" onClick={() => retry(m)} type="button">
-                      没发出去，点一下重发
-                    </button>
+              items.map((m, i) => {
+                const mine = m.role === "user";
+                // 连续的 AI 消息不再重复头像和署名，长对话才安静得下来
+                const prev = items[i - 1];
+                const grouped = !mine && !!prev && prev.role !== "user" && !prev.failed;
+                return (
+                  <div key={m.id} className={`msg ${mine ? "me" : "ai"} ${grouped ? "grouped" : ""}`}>
+                    {!mine && !grouped && (
+                      <span className="avatar" aria-hidden="true">
+                        L
+                      </span>
+                    )}
+                    <div className="msg-body">
+                      {!mine && !grouped && <span className="msg-name">Lumen</span>}
+                      {m.failed ? (
+                        <div className="bubble failed">
+                          {m.content}
+                          <button className="retry" onClick={() => retry(m)} type="button">
+                            没发出去，点一下重发
+                          </button>
+                        </div>
+                      ) : (
+                        <div className={`bubble ${mine ? "me" : "ai"}`}>{m.content}</div>
+                      )}
+                    </div>
                   </div>
-                ) : (
-                  <div key={m.id} className={`bubble ${m.role === "user" ? "me" : "zx"}`}>
-                    {m.content}
-                  </div>
-                )
-              )
+                );
+              })
             )}
-            {live && <div className="bubble zx caret">{live}</div>}
+            {live && (
+              <div className="msg ai">
+                <span className="avatar" aria-hidden="true">
+                  L
+                </span>
+                <div className="msg-body">
+                  <span className="msg-name">Lumen</span>
+                  <div className="bubble ai caret">{live}</div>
+                </div>
+              </div>
+            )}
           </div>
 
           <form

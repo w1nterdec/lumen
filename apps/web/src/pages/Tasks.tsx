@@ -76,7 +76,7 @@ export default function Tasks() {
 
       <form
         className="stack"
-        style={{ marginBottom: 20 }}
+        style={{ marginBottom: 22, alignItems: "flex-end" }}
         onSubmit={(e) => {
           e.preventDefault();
           create();
@@ -91,6 +91,7 @@ export default function Tasks() {
           placeholder="例如：把上周的会议纪要整理成待办，并给相关同事发邮件草稿"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
+          style={{ width: "100%" }}
         />
         <button className="btn primary" type="submit" disabled={busy || !prompt.trim()}>
           {busy && <span className="spinner" aria-hidden="true" />}
