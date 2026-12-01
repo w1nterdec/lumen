@@ -1,0 +1,293 @@
+/* ============================================================
+   页面层：对话、任务时间线、审批、数据、我的、登录
+   ============================================================ */
+
+/* ==================== 对话 ==================== */
+/* 对话页自己管理滚动：page 不滚，thread 滚。这样输入框永远在可视区内，
+   不会出现「最后一句话被输入框盖住」的老问题。 */
+.page--chat {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  overflow: hidden;
+  padding: 0;
+}
+
+.chat-grid {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1180px;
+  margin-inline: auto;
+}
+
+.chat-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: calc(var(--safe-t) + 18px) var(--gutter) 0;
+}
+
+.thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 2px 18px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+.thread::-webkit-scrollbar { width: 6px; }
+.thread::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+
+/* 空态在滚动区里垂直居中，而不是贴一条细线 */
+.thread--empty { justify-content: center; }
+
+.bubble {
+  max-width: min(86%, 680px);
+  padding: 12px 15px;
+  border-radius: 18px;
+  font-size: var(--fs-15);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  animation: rise 260ms var(--ease);
+}
+.bubble.me {
+  align-self: flex-end;
+  background: linear-gradient(180deg, rgba(240, 220, 178, 0.95), rgba(216, 166, 87, 0.92));
+  color: #211806;
+  border-bottom-right-radius: 6px;
+  box-shadow: 0 10px 26px -16px rgba(216, 166, 87, 0.7);
+}
+.bubble.zx {
+  align-self: flex-start;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.045));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom-left-radius: 6px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.bubble.meta {
+  align-self: center;
+  background: none;
+  border: 0;
+  color: var(--ink-faint);
+  font-size: var(--fs-12);
+  padding: 0;
+}
+.bubble.failed {
+  border: 1px solid rgba(217, 117, 107, 0.45);
+  background: rgba(217, 117, 107, 0.1);
+  color: #f0b7b0;
+  align-self: flex-end;
+  max-width: min(86%, 680px);
+}
+.bubble.failed .retry {
+  display: block;
+  margin-top: 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-12);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  padding: 6px 0;
+}
+
+.caret::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 15px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--gold);
+  animation: blink 1s steps(2) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+/* 输入区：正常流布局，任何屏幕都不会被遮挡 */
+.composer {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: calc(84px + var(--safe-b));
+  padding: 8px;
+  border-radius: 22px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.035));
+  border: 1px solid var(--line-strong);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  box-shadow: var(--sh-3), 0 1px 0 rgba(255, 255, 255, 0.07) inset;
+}
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-15);
+  resize: none;
+  max-height: 120px;
+  padding: 10px 8px;
+  outline: none;
+  line-height: 1.55;
+}
+.composer textarea::placeholder { color: var(--ink-faint); }
+.composer .send {
+  width: var(--tap);
+  height: var(--tap);
+  flex: none;
+  border-radius: 50%;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #f0dcb2, var(--gold));
+  color: var(--ink-on-accent);
+  cursor: pointer;
+  transition: transform var(--t-fast) var(--ease), opacity var(--t);
+}
+.composer .send:active:not(:disabled) { transform: scale(0.92); }
+.composer .send:disabled { opacity: 0.4; cursor: not-allowed; }
+.composer .send.stop {
+  background: rgba(217, 117, 107, 0.18);
+  border: 1px solid rgba(217, 117, 107, 0.5);
+  color: #f0b7b0;
+}
+
+/* 会话侧栏：桌面常驻，移动端用抽屉 */
+.conv-aside { display: none; }
+
+@media (min-width: 1180px) {
+  .conv-aside {
+    display: flex;
+    flex-direction: column;
+    width: 288px;
+    flex: none;
+    min-height: 0;
+    border-right: 1px solid var(--line);
+    padding: calc(var(--safe-t) + 22px) 12px 12px;
+    gap: 10px;
+  }
+  .conv-aside .aside-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px 6px;
+  }
+  .conv-aside .aside-title {
+    font-family: var(--font-display);
+    font-size: var(--fs-17);
+    letter-spacing: -0.01em;
+  }
+  .conv-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+  }
+  .conv-list::-webkit-scrollbar { width: 5px; }
+  .conv-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 3px; }
+
+  /* 宽屏下把对话收成一条阅读栏：900px 宽的输入框和满屏行长都不好读 */
+  .chat-main > .topbar,
+  .thread,
+  .composer {
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+  }
+  .composer { margin-bottom: calc(var(--sp-4) + var(--safe-b)); }
+}
+
+/* ==================== 任务 ==================== */
+.steps { display: flex; flex-direction: column; gap: 0; }
+.step { display: grid; grid-template-columns: 18px 1fr; gap: 12px; }
+.step .rail { display: flex; flex-direction: column; align-items: center; }
+.step .node {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-top: 6px;
+  background: var(--ink-faint);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.04);
+  flex: none;
+}
+.step.done .node { background: var(--ok); }
+.step.failed .node { background: var(--danger); }
+.step.running .node { background: var(--gold); animation: pulse 1.6s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(216, 166, 87, 0.16); } }
+.step .line { flex: 1; width: 1px; background: var(--line); margin: 4px 0; }
+.step:last-child .line { display: none; }
+.step .body { padding-bottom: 16px; min-width: 0; }
+
+/* ==================== 审批 ==================== */
+.approval { border-left: 2px solid var(--gold); padding-left: 14px; }
+.approval .actions { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+.diff {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: 1.75;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  color: var(--ink-dim);
+}
+.diff .add { color: var(--ok); }
+.diff .del { color: var(--danger); }
+
+/* ==================== 登录 ==================== */
+.login-wrap {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--safe-t) + 24px) 24px calc(var(--safe-b) + 24px);
+  overflow-y: auto;
+}
+.login-card { width: min(390px, 100%); padding: 26px; }
+.login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+.login-brand .name {
+  font-family: var(--font-display);
+  font-size: var(--fs-20);
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+.login-brand .tag {
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  margin-top: 3px;
+}
+.login-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* 未登录时没有侧栏，桌面下让登录卡片占据整屏 */
+.app--auth { display: block; }

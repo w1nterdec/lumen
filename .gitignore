@@ -10,6 +10,11 @@ dist/
 .pytest_cache/
 .DS_Store
 
+# TypeScript / Vite 的编译中间产物（曾经被误提交，导致修改 vite.config.ts 不生效）
+*.tsbuildinfo
+apps/web/vite.config.js
+apps/web/vite.config.d.ts
+
 # Capacitor / Android build artifacts
 apps/web/android/.gradle/
 apps/web/android/build/

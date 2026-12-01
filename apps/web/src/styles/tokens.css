@@ -1,0 +1,82 @@
+/* ============================================================
+   Lumen 设计令牌
+   方向：暗色液态玻璃 + 单一暖金强调色（Luxury / refined）。
+   约束：组件里不允许出现硬编码色值，一律走这里定义的语义变量。
+   ============================================================ */
+
+:root {
+  color-scheme: dark; /* 让原生控件、滚动条、自动填充跟随暗色，避免白底闪一下 */
+
+  /* ---------- 表面 ---------- */
+  --bg: #0a0c11;
+  --bg-2: #10131a;
+  --glass: rgba(255, 255, 255, 0.045);
+  --glass-2: rgba(255, 255, 255, 0.028);
+  --line: rgba(255, 255, 255, 0.075);
+  --line-strong: rgba(255, 255, 255, 0.14);
+
+  /* ---------- 文字 ---------- */
+  --ink: #eceae4;
+  --ink-dim: #a3a198; /* 对 --bg 约 7.6:1 */
+  --ink-faint: #8b887f; /* 对 --bg 约 5.5:1（原来 #767469 只有 4.15:1，12px 字号不达标） */
+  --ink-on-accent: #1a1305;
+
+  /* ---------- 强调 ---------- */
+  --gold: #d8a657;
+  --gold-soft: #f4e2bd;
+  --sage: #8fb9a8;
+  --ok: #7fbf94;
+  --danger: #d9756b;
+
+  /* ---------- 字体 ----------
+     展示字用衬线（Iowan / Palatino / 宋体），把品牌字和标题从「系统无衬线」里拉出来；
+     正文保留苹方/鸿蒙/雅黑，中文小字号可读性优先。
+     不引 webfont：国内网络 + APK 体积 + 首屏预算，本地衬线栈零成本且各平台都有。 */
+  --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC",
+    "Source Han Serif SC", Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Cascadia Mono", monospace;
+
+  /* ---------- 字阶（约 1.22 比例）---------- */
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fs-17: 17px;
+  --fs-20: 20px;
+  --fs-display: clamp(26px, 1.2vw + 22px, 32px);
+
+  /* ---------- 间距梯度 ---------- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 40px;
+  --sp-7: 64px;
+
+  /* ---------- 圆角 / 阴影（三级高度）---------- */
+  --r-lg: 24px;
+  --r-md: 16px;
+  --r-sm: 11px;
+  --r-pill: 999px;
+  --sh-1: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --sh-2: 0 10px 28px -14px rgba(0, 0, 0, 0.7);
+  --sh-3: 0 24px 54px -24px rgba(0, 0, 0, 0.95);
+
+  /* ---------- 动效 ---------- */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 150ms;
+  --t: 220ms;
+  --t-slow: 400ms;
+
+  /* ---------- 布局 ---------- */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --gutter: 16px;
+  --content-max: 980px;
+  --rail-w: 0px; /* 桌面左侧导航宽，由 base.css 的断点覆盖 */
+  --tap: 44px; /* 最小可点区域 */
+}
