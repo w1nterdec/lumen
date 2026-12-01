@@ -1,0 +1,15 @@
+[Unit]
+Description=Lumen API (personal agent backend)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/lumen-api
+EnvironmentFile=/root/lumen-api/.env
+ExecStart=/root/lumen-api/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8021 --workers 1
+Restart=always
+RestartSec=3
+LimitNOFILE=4096
+
+[Install]
+WantedBy=default.target
