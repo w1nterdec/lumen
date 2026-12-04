@@ -141,7 +141,7 @@ export default function Data() {
   return (
     <div className="page">
       <PageHeader
-        eyebrow="数据"
+        eyebrow="资源库"
         title={TAB_TITLE[tab]}
         sub={tab === "mail" ? "它只会写草稿，发送永远要你确认" : undefined}
         actions={

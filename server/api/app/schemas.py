@@ -334,3 +334,55 @@ class ScheduleResponse(BaseModel):
     last_task_id: str | None = None
     enabled: bool
     created_at: str
+
+# --- Muse alignment: goals, ideas, feed ---
+
+GOAL_CATEGORIES = "^(health|social|finance|career|interest|custom)$"
+
+
+class GoalCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    note: str | None = Field(default=None, max_length=2000)
+    category: str = Field(default="custom", pattern=GOAL_CATEGORIES)
+
+
+class GoalUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    note: str | None = Field(default=None, max_length=2000)
+    category: str | None = Field(default=None, pattern=GOAL_CATEGORIES)
+    tracked: bool | None = None
+
+
+class GoalResponse(BaseModel):
+    id: str
+    title: str
+    note: str | None = None
+    category: str
+    status: str
+    tracked: bool
+    created_at: str
+    updated_at: str
+
+
+class IdeaResponse(BaseModel):
+    id: str
+    title: str
+    body: str
+    icon: str
+    status: str
+    prompt: str | None = None
+    created_at: str
+
+
+class FeedReactionRequest(BaseModel):
+    reaction: str = Field(pattern="^(up|down|none)$")
+
+
+class FeedItemResponse(BaseModel):
+    id: str
+    title: str
+    body: str
+    kind: str
+    icon: str
+    reaction: str
+    published_at: str

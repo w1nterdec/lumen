@@ -195,6 +195,41 @@ export type Approval = {
   created_at: string;
 };
 
+/* ---------- muse 对齐：目标 / 点子 / 动态 ---------- */
+export type Goal = {
+  id: string;
+  title: string;
+  note?: string | null;
+  category: string; // health | social | finance | career | interest | custom
+  status: string; // active | done
+  tracked: boolean;
+  created_at?: string;
+  updated_at?: string;
+};
+export type Idea = {
+  id: string;
+  title: string;
+  body: string;
+  icon: string;
+  status: string; // suggested | accepted | dismissed
+  prompt?: string | null;
+  created_at?: string;
+};
+export type FeedItem = {
+  id: string;
+  title: string;
+  body: string;
+  kind: string; // digest | task
+  icon: string;
+  reaction: string; // none | up | down
+  published_at?: string;
+};
+export type ConnectorInfo = {
+  type: string;
+  status: string; // connected | expired | disconnected
+  connected_at?: string | null;
+};
+
 /* ---------- SSE 流式聊天 ---------- */
 export async function streamMessage(
   convId: string,

@@ -418,6 +418,90 @@ class EmailDraft(Base):
     __table_args__ = (Index("ix_email_drafts_user_created", "user_id", "created_at"),)
 
 
+class Goal(Base):
+    """A long-term goal the user tracks (muse alignment).
+
+    Goals are user-owned and user-managed: the agent may read them for
+    context, but every write is a direct user action through /goals.
+    ``category`` drives the icon in the UI (health | social | finance |
+    career | interest | custom); ``status`` is active | done.
+    """
+
+    __tablename__ = "goals"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str] = mapped_column(String(30), nullable=False, default="custom")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")  # active | done
+    tracked: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+    __table_args__ = (Index("ix_goals_user_created", "user_id", "created_at"),)
+
+
+class Idea(Base):
+    """A proactive suggestion ("I could …") derived from real user data
+    (muse alignment).
+
+    Ideas are never invented: each row is produced by
+    app/ideas.refresh_ideas from something that actually exists (an
+    overdue todo, an upcoming event, an expired connector). The
+    ``source_key`` unique constraint makes refreshes idempotent — the
+    same underlying fact never yields two cards. ``prompt`` is the
+    concrete instruction handed to the chat/task flow when the user
+    accepts the idea.
+    """
+
+    __tablename__ = "ideas"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    icon: Mapped[str] = mapped_column(String(20), nullable=False, default="💡")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="suggested")  # suggested | accepted | dismissed
+    source_key: Mapped[str] = mapped_column(String(120), nullable=False)  # idempotency key per user
+    prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "source_key", name="uq_ideas_user_source"),
+        Index("ix_ideas_user_status_created", "user_id", "status", "created_at"),
+    )
+
+
+class FeedItem(Base):
+    """One card in the proactive feed (muse alignment).
+
+    Kinds: "digest" (the daily summary the worker generates from real
+    counts) and "task" (a schedule actually fired — recorded at fire
+    time in app/scheduler.py). ``reaction`` is the user's thumbs
+    feedback (none | up | down), used later to tune what surfaces.
+    """
+
+    __tablename__ = "feed_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False, default="digest")
+    icon: Mapped[str] = mapped_column(String(20), nullable=False, default="📰")
+    source_key: Mapped[str] = mapped_column(String(120), nullable=False)  # idempotency key per user
+    reaction: Mapped[str] = mapped_column(String(10), nullable=False, default="none")
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "source_key", name="uq_feed_items_user_source"),
+        Index("ix_feed_items_user_published", "user_id", "published_at"),
+    )
+
+
 class Schedule(Base):
     """A scheduled task (Phase 3, plan p11).
 

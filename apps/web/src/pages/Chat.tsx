@@ -1,12 +1,54 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api, streamMessage, type Conversation, type Msg } from "../api";
+import { useNavigate } from "react-router-dom";
+import { api, streamMessage, type Approval, type Conversation, type Msg, type Task } from "../api";
 import { Empty, Skeleton } from "../components/StateView";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/Toast";
 import { PageHeader } from "../components/PageHeader";
+import { useAsync } from "../hooks/useAsync";
 import { relTime } from "../lib/format";
 
 const LS_CONV = "lumen.conv";
+const LS_DRAFT = "lumen.draft";
+
+/** 进行中（还活着）的任务状态 */
+const LIVE_TASK_STATUS = new Set(["queued", "running", "awaiting_approval", "suspended"]);
+
+/* muse 对齐：任务与审批融进聊天流顶部，卡片点击进详情页 */
+function ChatCards() {
+  const navigate = useNavigate();
+  const tasks = useAsync((s) => api<Task[]>("/tasks", { signal: s }).catch(() => [] as Task[]), []);
+  const approvals = useAsync((s) => api<Approval[]>("/approvals", { signal: s }).catch(() => [] as Approval[]), []);
+
+  const liveTasks = (tasks.data || []).filter((t) => LIVE_TASK_STATUS.has(t.status)).slice(0, 3);
+  const pending = (approvals.data || []).slice(0, 3);
+  if (!liveTasks.length && !pending.length) return null;
+
+  return (
+    <div className="chat-cards" aria-label="进行中的任务与待审批">
+      {pending.map((a) => (
+        <button key={a.id} className="chat-card" type="button" onClick={() => navigate("/approvals")}>
+          <span className="chat-card-kind">
+            <span className="dot" style={{ background: "var(--brass)" }} />
+            待审批 · {a.risk_level}
+          </span>
+          <span className="chat-card-title">{a.target || a.action}</span>
+          <span className="chat-card-sub">需要你确认后才能继续 ›</span>
+        </button>
+      ))}
+      {liveTasks.map((t) => (
+        <button key={t.id} className="chat-card" type="button" onClick={() => navigate("/tasks")}>
+          <span className="chat-card-kind">
+            <span className="dot" style={{ background: "var(--ok)" }} />
+            {t.status === "awaiting_approval" ? "任务 · 等待审批" : "任务 · 执行中"}
+          </span>
+          <span className="chat-card-title">{t.title || t.prompt || "未命名任务"}</span>
+          <span className="chat-card-sub">{relTime(t.updated_at || t.created_at)} ›</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** 带本地状态的消息：失败态用于「这条没发出去，点一下重发」。 */
 type Item = Msg & { failed?: boolean };
@@ -78,6 +120,12 @@ export default function Chat() {
   // 首屏：一次请求拿到列表，再决定进哪个会话（原来两个 effect 会重复打两次）
   useEffect(() => {
     let alive = true;
+    // 点子页「让它去做」带过来的草稿：填进输入框，只消费一次
+    const preset = localStorage.getItem(LS_DRAFT);
+    if (preset) {
+      localStorage.removeItem(LS_DRAFT);
+      setDraft(preset);
+    }
     (async () => {
       const list = await loadConvs();
       if (!alive) return;
@@ -91,6 +139,25 @@ export default function Chat() {
       abortRef.current?.abort();
     };
   }, [loadConvs, pick]);
+
+  // 抽屉里的旁聊 / 新对话入口：事件穿过外壳直达这里
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id) pick(id);
+    };
+    const onNew = () => {
+      newConv();
+    };
+    window.addEventListener("lumen:open-conv", onOpen);
+    window.addEventListener("lumen:new-conv", onNew);
+    return () => {
+      window.removeEventListener("lumen:open-conv", onOpen);
+      window.removeEventListener("lumen:new-conv", onNew);
+    };
+    // newConv 只依赖 setter 与 toast（皆稳定），旧闭包安全
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pick]);
 
   // 新消息 / 流式增量时贴底；用户手动上滑后就不再抢滚动
   useEffect(() => {
@@ -252,6 +319,8 @@ export default function Chat() {
               </>
             }
           />
+
+          <ChatCards />
 
           <div
             className={`thread ${!loadingMsgs && !items.length && !live ? "thread--empty" : ""}`}

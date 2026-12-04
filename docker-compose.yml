@@ -28,6 +28,9 @@ services:
 
   api:
     build: ./server/api
+    ports:
+      # 局域网调试：手机经电脑 IP 直连 API（仅本机/内网使用）
+      - "8000:8000"
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen}@postgres:5432/${POSTGRES_DB:-lumen}
       REDIS_URL: redis://redis:6379/0

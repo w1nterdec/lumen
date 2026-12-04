@@ -90,6 +90,16 @@ async def fire_schedule(db: Session, schedule: Schedule, client) -> object | Non
     task = create_task(db, schedule.user_id, schedule.title or title, steps)
     schedule.last_task_id = task.id
     _advance(schedule, now)
+    # Muse alignment: the firing also surfaces in the proactive feed.
+    # source_key is the task id, so a retried fire never duplicates.
+    from .feed import record_feed_item
+
+    record_feed_item(
+        db, schedule.user_id,
+        title=task.title,
+        body=f"定时任务已启动，正在按计划执行。",
+        kind="task", icon="⏰", source_key=f"schedfire:{task.id}",
+    )
     db.commit()
     _audit(db, schedule.user_id, "schedule.fired", schedule.id, "ok",
            {"task_id": task.id, "title": task.title})

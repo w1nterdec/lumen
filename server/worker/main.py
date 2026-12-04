@@ -34,6 +34,7 @@ def _check_schedules() -> None:
     try:
         from app.config import settings
         from app.database import SessionLocal
+        from app.feed import generate_daily_digests
         from app.openrouter import get_openrouter_client
         from app.scheduler import run_due_schedules
 
@@ -42,6 +43,11 @@ def _check_schedules() -> None:
             results = asyncio.run(run_due_schedules(db, get_openrouter_client()))
             for r in results:
                 logger.info("schedule %s fired=%s task=%s", r["schedule_id"], r["fired"], r["task_id"])
+            # Muse alignment: the daily digest feed card is generated in
+            # the same poll — idempotent per user per day.
+            created = generate_daily_digests(db)
+            if created:
+                logger.info("daily digest feed cards created: %s", created)
         finally:
             db.close()
     except Exception as exc:  # a schedule check must never kill the worker

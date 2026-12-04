@@ -263,6 +263,16 @@ async def send_message(
             except Exception:
                 pass
 
+            # Muse alignment: a chat turn may have changed the data the
+            # ideas are derived from (todos, events). Refresh so the
+            # ideas page reflects this conversation. Best effort.
+            try:
+                from ..ideas import refresh_ideas
+
+                refresh_ideas(sdb, user_id)
+            except Exception:
+                pass
+
             yield _sse(
                 {
                     "type": "done",

@@ -20,8 +20,8 @@ from .logging_config import configure_logging
 from .queue import close_queue
 from .routers import (
     account, approvals, auth, browser, calendar, chat, connectors,
-    email_code, files, health, mail, memories, notes, schedules,
-    tasks, todos, usage,
+    email_code, feed, files, goals, health, ideas, mail, memories,
+    notes, schedules, tasks, todos, usage,
 )
 
 configure_logging()
@@ -73,6 +73,9 @@ app.include_router(browser.router)
 app.include_router(memories.router)
 app.include_router(schedules.router)
 app.include_router(notes.router)
+app.include_router(goals.router)
+app.include_router(ideas.router)
+app.include_router(feed.router)
 
 
 @app.get("/")
