@@ -1,4 +1,4 @@
-"""Context assembly + rolling summary (Phase 1, plan p6).
+"""Context assembly + rolling summary (Phase 1, plan p6; tuned Phase 5).
 
 Three layers, as in the plan:
 - session context: the most recent messages (bounded by
@@ -11,7 +11,17 @@ Summarisation NEVER deletes stored messages: it only reads the older
 messages, asks the cheap model to condense them, and appends the result
 to ``conversations.summary``. The messages stay in the DB and are still
 returned by GET /conversations/{id}.
+
+Query shape
+-----------
+Both functions used to load *every* message of the conversation and
+slice in Python. A 2,000-message conversation therefore pulled 2,000
+rows (with full content) twice per turn — once for the context, once
+for the summarisation check. They now ask the database for exactly the
+rows they need: ``ORDER BY created_at DESC LIMIT n`` for the context,
+and one ``SUM(LENGTH(content)) / COUNT(*)`` for the threshold check.
 """
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -26,20 +36,28 @@ SYSTEM_PROMPT = (
 )
 
 
-def build_context_messages(db: Session, conv: Conversation) -> list[dict]:
-    """Assemble the model context for one conversation."""
-    messages = (
-        db.query(Message)
-        .filter(Message.conversation_id == conv.id)
-        .order_by(Message.created_at.asc(), Message.id.asc())
+def _recent_messages(db: Session, conv_id: str, limit: int):
+    """Newest ``limit`` messages, returned oldest-first for the model."""
+    rows = (
+        db.query(Message.role, Message.content)
+        .filter(Message.conversation_id == conv_id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(limit)
         .all()
     )
-    recent = messages[-settings.chat_context_messages:]
+    return list(reversed(rows))
+
+
+def build_context_messages(db: Session, conv: Conversation) -> list[dict]:
+    """Assemble the model context for one conversation."""
+    recent = _recent_messages(db, conv.id, settings.chat_context_messages)
+
     out: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
     if conv.summary:
         out.append(
             {"role": "system", "content": f"此前对话摘要（仅供参考，以最新消息为准）：\n{conv.summary}"}
         )
+
     # Phase 3: long-term memory, retrieved against the latest user
     # message (v1 keyword + recency retrieval, see app/memories.py).
     # Only visible preference/fact memories are candidates; the user
@@ -47,22 +65,29 @@ def build_context_messages(db: Session, conv: Conversation) -> list[dict]:
     try:
         from .memories import retrieve_relevant_memories
 
-        last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
+        last_user = next((m.content for m in reversed(recent) if m.role == "user"), "")
         relevant = retrieve_relevant_memories(db, conv.user_id, last_user)
         if relevant:
             lines = "\n".join(f"- {m.content}" for m in relevant)
             out.append({"role": "system", "content": f"用户长期记忆（仅供参考，以最新消息为准）：\n{lines}"})
     except Exception:
         pass  # memory retrieval must never break chat
+
     out.extend({"role": m.role, "content": m.content} for m in recent)
     return out
 
 
-def _total_chars(db: Session, conv: Conversation) -> int:
-    messages = (
-        db.query(Message).filter(Message.conversation_id == conv.id).all()
+def _message_stats(db: Session, conv_id: str) -> tuple[int, int]:
+    """(total characters, message count) in one round trip."""
+    total_chars, total = (
+        db.query(
+            func.coalesce(func.sum(func.length(Message.content)), 0),
+            func.count(Message.id),
+        )
+        .filter(Message.conversation_id == conv_id)
+        .one()
     )
-    return sum(len(m.content) for m in messages)
+    return int(total_chars or 0), int(total or 0)
 
 
 async def maybe_summarise(db: Session, conv: Conversation, client) -> bool:
@@ -74,18 +99,19 @@ async def maybe_summarise(db: Session, conv: Conversation, client) -> bool:
     ``chat_summary_keep_messages`` messages are never summarised away
     from the context — they stay verbatim; only older ones are condensed.
     """
-    messages = (
-        db.query(Message)
-        .filter(Message.conversation_id == conv.id)
-        .order_by(Message.created_at.asc(), Message.id.asc())
-        .all()
-    )
-    total = sum(len(m.content) for m in messages)
+    total_chars, total = _message_stats(db, conv.id)
     keep = settings.chat_summary_keep_messages
-    if total <= settings.chat_context_char_threshold or len(messages) <= keep:
+    if total_chars <= settings.chat_context_char_threshold or total <= keep:
         return False
 
-    older = messages[:-keep]
+    # Only the messages that will actually be condensed.
+    older = (
+        db.query(Message.role, Message.content)
+        .filter(Message.conversation_id == conv.id)
+        .order_by(Message.created_at.asc(), Message.id.asc())
+        .limit(total - keep)
+        .all()
+    )
     transcript = "\n".join(f"{m.role}: {m.content}" for m in older)
     prompt = [
         {

@@ -15,11 +15,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .compression import JsonGZipMiddleware
 from .logging_config import configure_logging
+from .queue import close_queue
 from .routers import (
     account, approvals, auth, browser, calendar, chat, connectors,
-    email_code, files, health, mail, memories, notes, schedules,
-    tasks, todos, usage,
+    email_code, feed, files, goals, health, ideas, mail, memories,
+    notes, schedules, tasks, todos, usage,
 )
 
 configure_logging()
@@ -28,12 +30,16 @@ logger = logging.getLogger("lumen.api")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    logger.info("lumen api starting (phase 4)")
+    logger.info("lumen api starting (phase 5)")
     yield
+    close_queue()
     logger.info("lumen api stopping")
 
 
 app = FastAPI(title="Lumen API", version="0.5.0", lifespan=lifespan)
+
+# JSON 压缩：只压 application/json，不碰 text/event-stream（见 app/compression.py）
+app.add_middleware(JsonGZipMiddleware, minimum_size=1024)
 
 # CORS：Web（同域部署时其实用不到）与 Capacitor APK（origin 为 https://localhost / capacitor://localhost）
 # 必须显式列出，默认只放行本地壳与开发端口。
@@ -67,8 +73,27 @@ app.include_router(browser.router)
 app.include_router(memories.router)
 app.include_router(schedules.router)
 app.include_router(notes.router)
+app.include_router(goals.router)
+app.include_router(ideas.router)
+app.include_router(feed.router)
 
 
 @app.get("/")
 def root():
     return {"service": "lumen-api", "version": "0.5.0", "docs": "/docs"}
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """基础安全响应头。
+
+    API 不返回 HTML，所以不需要 CSP；但 nosniff / 禁止被 iframe 嵌入 /
+    不泄露 Referer 这几项零成本，能挡掉一类低成本的攻击。
+    """
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if _settings.is_production:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response

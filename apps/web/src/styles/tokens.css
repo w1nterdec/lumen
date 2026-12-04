@@ -1,0 +1,103 @@
+/* ============================================================
+   Lumen 设计令牌
+   方向：冷中性炭黑 + 单一黄铜强调（Editorial Dark / Brass）。
+   原则：底色必须中性，黄铜才亮得起来；底色一泛黄，整屏就发脏。
+   组件里禁止硬编码色值，一律取这里的语义变量。
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---------- 表面：冷中性，不带棕黄底噪 ---------- */
+  --bg: #08090b;
+  --bg-soft: #0b0d10;
+  --surface: #0f1116;
+  --surface-2: #13161c;
+  --surface-3: #191d24;
+  --line: rgba(255, 255, 255, 0.065);
+  --line-2: rgba(255, 255, 255, 0.11);
+  --line-3: rgba(255, 255, 255, 0.18);
+
+  /* ---------- 文字 ---------- */
+  --ink: #f3f1ec;
+  --ink-dim: #aba9a2; /* 对 --bg 约 8.4:1 */
+  --ink-faint: #83807a; /* 对 --bg 约 5.1:1 */
+  --ink-on-accent: #191307;
+
+  /* ---------- 黄铜：全站唯一强调色 ---------- */
+  --brass: #c9a063;
+  --brass-hi: #e6c88f;
+  --brass-lo: #a67f45;
+  --brass-tint: rgba(201, 160, 99, 0.12);
+  --brass-tint-2: rgba(201, 160, 99, 0.2);
+  --brass-line: rgba(201, 160, 99, 0.34);
+
+  /* ---------- 语义色 ---------- */
+  --ok: #6fbf98;
+  --ok-tint: rgba(111, 191, 152, 0.1);
+  --ok-line: rgba(111, 191, 152, 0.3);
+  --danger: #e2725b;
+  --danger-tint: rgba(226, 114, 91, 0.1);
+  --danger-line: rgba(226, 114, 91, 0.32);
+
+  /* ---------- 字体 ----------
+     标题用衬线但走「细字重 + 大字号」：粗宋体像教科书，细衬线才有编辑感。
+     正文用苹方/鸿蒙/雅黑。不引 webfont：国内网络 + APK 体积 + 首屏预算。 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", SimSun,
+    NSimSun, "Source Han Serif SC", "Noto Serif CJK SC", Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* ---------- 字阶（1.2 比例）---------- */
+  --t-11: 11px;
+  --t-12: 12px;
+  --t-13: 13px;
+  --t-14: 14px;
+  --t-15: 15px;
+  --t-16: 16px;
+  --t-18: 18px;
+  --t-22: 22px;
+  --t-h1: clamp(26px, 0.9vw + 22px, 33px);
+
+  /* ---------- 间距（4 基数）---------- */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-7: 32px;
+  --s-8: 48px;
+  --s-9: 64px;
+
+  /* ---------- 圆角：muse 对齐后放大一档，卡片更饱满 ---------- */
+  --r-xs: 6px;
+  --r-sm: 9px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --r-xl: 26px;
+  --r-pill: 999px;
+
+  /* ---------- 阴影：带一点环境色，不用死黑 ---------- */
+  --sh-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --sh-2: 0 10px 26px -14px rgba(0, 0, 0, 0.8);
+  --sh-3: 0 28px 64px -30px rgba(0, 0, 0, 0.95);
+  --sh-brass: 0 8px 26px -14px rgba(201, 160, 99, 0.45);
+
+  /* ---------- 动效 ---------- */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --d-1: 120ms;
+  --d-2: 200ms;
+  --d-3: 320ms;
+  --d-4: 480ms;
+
+  /* ---------- 布局 ---------- */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --gutter: 18px;
+  --content-max: 860px;
+  --rail-w: 0px;
+  --tap: 44px;
+}

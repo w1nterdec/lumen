@@ -25,10 +25,23 @@
 # backup — run the drill before you need it.
 set -euo pipefail
 
-BACKUP_DIR="${BACKUP_DIR:-./backups}"
+# Windows 上（Git Bash / MSYS）环境变量里常是 "D:\path\..." 这种形式：
+# - GNU tar 会把 "D:" 当成远程主机（Cannot connect to D: resolve failed）
+# - find / cp 也不认反斜杠路径
+# 统一转成 /d/path 再交给工具。Linux / macOS 上 cygpath 不存在，原样返回。
+to_posix() {
+  case "$1" in
+    [A-Za-z]:[\\/]*)
+      if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi
+      ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+BACKUP_DIR="$(to_posix "${BACKUP_DIR:-./backups}")"
 DATABASE_URL="${DATABASE_URL:-postgresql+psycopg2://lumen:lumen@localhost:5432/lumen}"
-DRIVE_ROOT="${DRIVE_ROOT:-./data/drive}"
-NOTES_ROOT="${NOTES_ROOT:-./data/notes}"
+DRIVE_ROOT="$(to_posix "${DRIVE_ROOT:-./data/drive}")"
+NOTES_ROOT="$(to_posix "${NOTES_ROOT:-./data/notes}")"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
 
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -49,6 +62,7 @@ if [[ "$DATABASE_URL" == sqlite* ]]; then
     /*)  DB_PATH="${_REST#/}" ;;
     *)   DB_PATH="$_REST" ;;
   esac
+  DB_PATH="$(to_posix "$DB_PATH")"
   if [ ! -f "$DB_PATH" ]; then
     echo "backup: SQLite database file not found: $DB_PATH" >&2
     exit 1

@@ -11,8 +11,8 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..config import settings
 from ..database import get_db
+from ..queue import ping_redis
 
 router = APIRouter(tags=["health"])
 
@@ -26,15 +26,7 @@ def _check_db(db: Session) -> dict:
 
 
 def _check_redis() -> dict:
-    try:
-        import redis
-
-        client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=2)
-        if client.ping():
-            return {"status": "ok"}
-        return {"status": "error", "detail": "ping returned false"}
-    except Exception as exc:  # noqa: BLE001 — health must report, not raise
-        return {"status": "unavailable", "detail": str(exc)[:200]}
+    return ping_redis()
 
 
 @router.get("/health")

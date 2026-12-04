@@ -75,6 +75,23 @@ pip install -r requirements.txt
 pytest -q        # auth smoke tests + Alembic up/down (SQLite scratch DB)
 ```
 
+## Phase 5 performance notes
+
+- List endpoints no longer issue one SQL query per row. `GET /conversations`,
+  `GET /tasks` and `GET /me/export` batch-load counts and children.
+- `alembic/versions/0006_perf_indexes.py` adds the composite indexes those
+  queries need (`user_id + updated_at`, `conversation_id + created_at`, …).
+  Run `alembic upgrade head` before deploying.
+- SQLite now uses a real connection pool plus WAL / NORMAL sync / busy timeout;
+  PostgreSQL uses `pool_pre_ping` + 30-minute recycle.
+- Response compression is JSON-only (`app/compression.py`). Starlette's
+  default `GZipMiddleware` also buffers `text/event-stream`, which breaks
+  live token streaming on mobile clients.
+- `/health` reuses the application's Redis client instead of creating a new
+  connection on every probe, with a hard socket timeout.
+- Measure locally with:
+  `python scripts/bench_queries.py --conversations 60 --messages 40 --repeat 5`
+
 ## Local verification without Docker
 
 This sandbox has no Docker/Postgres/Redis, so the same checks were run

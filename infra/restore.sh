@@ -17,15 +17,25 @@
 # tool, not a merge. Confirm the archive path before running.
 set -euo pipefail
 
-ARCHIVE="${1:-}"
+# 与 backup.sh 同款：Git Bash 下 tar 会把 "D:\..." 当成远程主机，统一转 POSIX 路径
+to_posix() {
+  case "$1" in
+    [A-Za-z]:[\\/]*)
+      if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi
+      ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+ARCHIVE="$(to_posix "${1:-}")"
 if [ -z "$ARCHIVE" ] || [ ! -f "$ARCHIVE" ]; then
   echo "usage: $0 <lumen-backup-*.tar.gz>" >&2
   exit 1
 fi
 
 DATABASE_URL="${DATABASE_URL:-postgresql+psycopg2://lumen:lumen@localhost:5432/lumen}"
-DRIVE_ROOT="${DRIVE_ROOT:-./data/drive}"
-NOTES_ROOT="${NOTES_ROOT:-./data/notes}"
+DRIVE_ROOT="$(to_posix "${DRIVE_ROOT:-./data/drive}")"
+NOTES_ROOT="$(to_posix "${NOTES_ROOT:-./data/notes}")"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
