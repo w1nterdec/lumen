@@ -1,20 +1,29 @@
-# Lumen — backend Phase 4
+# Lumen
 
 Monorepo for the Lumen personal agent, built from the approved plan
 (`../your_files/lumen-deep-dev-plan/lumen-deep-dev-plan.pdf`).
-**Phase 4 (launch readiness) is done**: notes connector (the last
-one — local markdown store with real authorisation expiry +
-reconnect), free-tier usage cap with a 429 circuit-breaker, data
-export + account deletion, backup/restore scripts + drill,
-structured JSON logging, and an extended /health. Phases 0–3 are
-unchanged apart from migration 0005 (notes table).
 
-## Layout (plan p5)
+**Backend: Phase 4 (launch readiness) is done** — notes connector (the last
+one — local markdown store with real authorisation expiry + reconnect),
+free-tier usage cap with a 429 circuit-breaker, data export + account
+deletion, backup/restore scripts + drill, structured JSON logging, and an
+extended /health. Phases 0–3 are unchanged apart from migration 0005 (notes
+table).
+
+**Web: v2.0, a real React app** — the old static 4-page prototype is gone.
+`apps/web` is now React 18 + Vite + TypeScript, wrapped by Capacitor 9 for the
+Android APK. Design direction is Editorial Dark / Brass: cold neutral
+charcoal `#08090b` with a single brass accent `#c9a063`. Navigation follows
+the muse pattern — five icons plus a left drawer; tasks and approvals are
+reachable from inside the chat.
+
+## Layout
 
 ```
-apps/android/     Capacitor shell (placeholder: config + package.json)
-apps/web/         prototype 4 pages, visually unchanged (index.html from Lumen-1.1.apk)
-                  + login.html / auth.js (Phase 0 auth gate — the only UI addition)
+apps/web/         React 18 + Vite + TS frontend (9 pages), Capacitor 9 shell
+                  └── android/   real Gradle project, signed release APK
+apps/android/     legacy placeholder — config + package.json only (superseded
+                  by apps/web/android; kept for reference)
 server/api/       FastAPI + SQLAlchemy + Alembic
 server/agent/     placeholder — planner/tool loop lands in Phase 1
 server/connectors/ interface reference — the live implementation is
@@ -23,12 +32,20 @@ server/connectors/ interface reference — the live implementation is
 server/worker/    Redis queue consumer — runs the same engine as the
                   API (Dockerfile builds from server/api + worker/main.py)
 infra/            docker-compose.yml, Caddyfile, deploy/local-up.sh
+docs/muse-ref/    design reference the web navigation was aligned to
 ```
 
 ## Stack
 
-FastAPI + PostgreSQL 16 + Redis 7 + Caddy, all in Docker Compose.
+Backend: FastAPI + PostgreSQL 16 + Redis 7 + Caddy, all in Docker Compose.
 Models via OpenRouter (Phase 1). Single-machine start; no cloud.
+
+Frontend: React 18 + React Router 6 + Vite 5 + TypeScript 5, no UI library.
+Capacitor 9 wraps the same build into the Android APK. Styling is plain CSS
+in four layers (`tokens` / `base` / `components` / `pages`) — every colour,
+type step and spacing value comes from `tokens.css` variables; components
+hard-code nothing. No webfonts: the serif title stack falls back through
+Iowan / Palatino / Songti SC / SimSun.
 
 ## Run locally (Docker — the supported path)
 
@@ -66,6 +83,89 @@ curl -s -X POST http://127.0.0.1:8080/auth/refresh \
 Persistence check: `docker compose restart api` (or `down` + `up`) and
 re-run `/auth/login` + `/auth/me` — the user is still there (Postgres
 volume `pgdata`).
+
+## Web frontend (apps/web, v2.0)
+
+Run it against a local or remote backend:
+
+```bash
+cd apps/web
+npm install
+npm run dev                              # http://127.0.0.1:5173
+LUMEN_API=http://<后端> npm run dev       # point at another backend
+npm run build                            # tsc -b && vite build
+npm run typecheck                        # tsc -b
+```
+
+Deploying behind Caddy on the same origin: `npm run build` and hand `dist/`
+to Caddy. In the APK, the backend address is typed on the login screen.
+
+### Routes
+
+| Route | Page | Content |
+|---|---|---|
+| `/` | Chat | conversation list, SSE streaming, stop generation, resend on failure, history re-read after disconnect; tasks and approvals surface inline |
+| `/feed` | Feed | 动态 — activity stream |
+| `/ideas` | Ideas | 点子 |
+| `/goals` | Goals | 目标 |
+| `/tasks` | Tasks | state-machine buttons (pause/resume/cancel/retry), step timeline, single-step undo, polling while running |
+| `/approvals` | Approvals | pending / history, L3 second confirm (auto-voids after 6s), "always allow" + revoke |
+| `/library` | Data | todos / calendar / notes / mail drafts / drive / memories |
+| `/settings` | Me | connectors, usage, export, delete account, server address |
+
+`/data` → `/library`, `/me` → `/settings`, `/login` → `/` are redirects kept
+for old links.
+
+### Design
+
+Direction: **cold neutral charcoal + a single brass accent** (Editorial
+Dark / Brass).
+
+- Base is cold neutral charcoal `#08090b` with no brown cast — a yellowed
+  base turns the brass muddy and makes the whole screen look dirty. That was
+  the previous version's biggest problem.
+- Atmosphere is three layers only: a cold ambient light from the top, one
+  warm brass glow bottom-left, corner vignettes, plus 2.5% grain.
+- Brass `#c9a063` is the only accent, used 60/30/10: primary buttons, the
+  current nav item, user messages, status dots — at most three per screen.
+- `backdrop-filter` glass is reserved for layers that genuinely float
+  (nav, input bar, drawer). Ordinary cards use a 1px border + inner
+  highlight + subtle gradient; no more whole-page glass.
+- Titles use a **light-weight serif** (Iowan / Palatino / Songti SC / SimSun),
+  body uses PingFang / HarmonyOS Sans / YaHei; numbers and code are
+  monospace with `tabular-nums`. No webfonts — domestic networks, APK size
+  and first-paint budget all argue against them.
+- Chat is editorial: AI messages have no bubble, carried by avatar, byline
+  and whitespace; user messages collapse into a solid brass block.
+  Consecutive AI messages show the byline once.
+- Motion is 120–480ms, `cubic-bezier(.16,1,.3,1)`, animating only
+  `transform` / `opacity`, and honours `prefers-reduced-motion`.
+- Narrow screens get a bottom icon+label nav; ≥1024px switches to a left
+  vertical sidebar; ≥1180px the chat page gains a persistent conversation
+  column.
+
+### Accessibility
+
+- Body contrast ≥ 4.5:1 (`--ink-faint` 5.1:1, so faint explanatory text
+  passes too); UI controls ≥ 3:1.
+- Site-wide `:focus-visible` brass outline; every flow is completable
+  without a mouse.
+- All tappable targets ≥ 44×44 on touch; segmented controls support
+  left/right arrow keys.
+- Drawers have `role="dialog"` + focus trap + Esc to close + focus restored
+  on close.
+- State is never colour-only: badge indicators differ by circle / square /
+  diamond shape.
+- Empty and error states are distinct — a failing API shows the reason plus
+  a retry, instead of pretending the list is empty.
+- Page zoom is not disabled; `prefers-reduced-motion` turns off all motion.
+
+### What the frontend deliberately does not do
+
+- No fake data: every list comes from the backend; a 503 is shown as a 503.
+- No permission logic in the client: approval level and revocability are
+  decided by the backend.
+- No unnecessary UI libraries.
 
 ## Tests
 
@@ -158,8 +258,6 @@ tool anywhere (planner, engine, connectors): mail is draft-only.
 Asking the agent to send mail plans a draft instead.
 
 All business queries filter by `user_id` (`app/deps.py:scoped_query`).
-
-All business queries filter by `user_id` (`app/deps.py:scoped_query`).
 Credentials (connector tokens, Phase 2+) are Fernet-encrypted at rest;
 the key comes from env, never from the repo.
 
@@ -193,10 +291,11 @@ the key comes from env, never from the repo.
   (`SMTP_HOST/PORT/USER/PASSWORD/FROM`). Without it the endpoints answer
   503 and password auth is untouched. Codes are 6 digits, 10-minute
   expiry, single-use, max 5 attempts; only the SHA-256 hash is stored.
-- **Web prototype.** `apps/web/index.html` now calls the real SSE chat
-  endpoint (conversation id in `localStorage`, history re-loaded on open).
-  The four pages look unchanged. If the API is unreachable it shows an
-  error toast, never a fake reply.
+- **Web.** The static prototype this note described has been replaced by the
+  React app in `apps/web` — see "Web frontend" above. The chat page calls the
+  real SSE endpoint (conversation id in `localStorage`, history re-loaded on
+  open, stop generation, resend on failure). If the API is unreachable it
+  shows an error state, never a fake reply.
 - **No fake data.** No demo user, no seeded usage, no canned replies in
   the app. `server/api/scripts/fake_openrouter.py` is a dev-only stub
   for local end-to-end checks (labelled as such in every reply).
@@ -244,11 +343,9 @@ the key comes from env, never from the repo.
   calendar creates → delete; calendar updates → snapshot restore;
   todo creates → delete. Read-only/internal steps are not undoable
   (409).
-- **Web prototype.** Tasks page renders real tasks/timeline/stats,
-  approval buttons call the real approve/reject endpoints,
-  connector toggles call real connect/revoke. Four pages look
-  unchanged; if the API is unreachable the static demo content
-  stays and an error toast is shown — never a fake decision.
+- **Web.** The task page renders real tasks / timeline / stats, approval
+  buttons call the real approve/reject endpoints, connector toggles call
+  real connect/revoke. See "Web frontend" above for the current app.
 
 ## Prototype walkthrough (manual)
 
@@ -319,14 +416,15 @@ curl -s -X POST http://127.0.0.1:8080/tasks -H "Authorization: Bearer $T" \
   browser (JS syntax checked with `node --check`, not clicked
   through).
 
-## Next: Phase 4 (plan p11)
+## Next: Phase 5
 
-Notes connector, subscription metering reconciliation, data export
-and account deletion, backup/restore drill, crash and log
-monitoring. Phase 3 completes the plan's connector + memory +
-scheduling scope; the prototype script now runs end-to-end on the
-real system and the agent can read mail, draft (never send), fetch
-pages, remember, and run on a schedule.
+Phase 4 is complete (see "Phase 4 notes" below). Remaining before a real
+public test, in rough order: put a real OpenRouter key in `.env` and run the
+chat/planning paths against it; run the Compose stack on a real machine
+(Postgres + Redis) and re-run the backup drill against Postgres; connect one
+real mail account and one real notes/calendar/drive provider; run the worker
++ API for a week of internal use on a real device and confirm no data loss;
+then open registration to the first testers.
 
 ## Phase 4 notes
 
@@ -373,13 +471,11 @@ pages, remember, and run on a schedule.
   `ok` only when both answer, `degraded` when Redis is down
   (the API keeps working via the in-process task fallback),
   `error` when the database is down.
-- **Web prototype.** Connectors page now refreshes real statuses
-  on load (notes shows expired/reconnect for real); "我的" shows
-  the real quota from `/me/usage` instead of the prototype's fake
-  812/1000, plus a working export download and a delete-account
-  flow (email confirmation, then back to the login page). Four
-  pages look unchanged; if the API is unreachable the static demo
-  content stays and an error toast is shown — never a fake decision.
+- **Web.** The connectors page refreshes real statuses on load (notes shows
+  expired/reconnect for real); settings shows the real quota from
+  `/me/usage` instead of the prototype's fake 812/1000, plus a working
+  export download and a delete-account flow (email confirmation, then back to
+  the login page). See "Web frontend" above.
 
 ## Backup & restore drill
 
@@ -488,13 +584,10 @@ then open registration to the first testers.
   `interval_seconds`. An unplannable prompt defers one hour and is
   audited, never hot-loops. Push is still the null provider: the
   firing is audit-logged, no delivery is invented.
-- **Web prototype.** "我的" page now has a real memory manager
-  (add/delete) and a real email-draft form + list (draft only,
-  labelled as such); the mail connector toggle prompts for IMAP
-  config; a bare URL or `抓取 <url>` in chat calls the real
-  browser-fetch endpoint. Four pages look unchanged; if the API is
-  unreachable the static demo content stays and an error toast is
-  shown — never a fake decision.
+- **Web.** The settings page has a real memory manager (add/delete) and a
+  real email-draft form + list (draft only, labelled as such); the mail
+  connector toggle prompts for IMAP config; a bare URL or `抓取 <url>` in
+  chat calls the real browser-fetch endpoint. See "Web frontend" above.
 
 ## Verification (this environment, 2026-12-01, Phase 3)
 
@@ -595,5 +688,17 @@ then open registration to the first testers.
   (interfaces only); the Postgres backup/restore path (scripts
   need `pg_dump`/`psql` or `docker compose exec postgres`, neither
   available here); Docker Compose stack; one week of real-device
-  internal testing; the web UI in a browser (JS syntax checked
-  with `node --check`, not clicked through).
+  internal testing.
+
+## Verification (web frontend, 2026-12-01 → 2026-12-04)
+
+- `tsc -b` passes; the production build is 53 modules, gzip JS ~68.8KB +
+  CSS ~7.0KB (before the muse navigation alignment).
+- Three viewport widths checked — 375 / 768 / 1440 — with no horizontal
+  overflow and no console errors. Toast, focus rings, error states, drawer,
+  stop-generation and resend were all exercised for real, not just compiled.
+- A signed release APK was produced from the Capacitor project and verified.
+- **Not verified:** the APK on a physical device; real-device touch target
+  sizes; the muse-aligned five-icon nav / left drawer / feed / ideas / goals
+  pages under a real backend (the alignment commit landed last and was built,
+  but not walked through end-to-end).
