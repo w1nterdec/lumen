@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -169,6 +170,16 @@ class Connector(ABC):
         self.db.commit()
 
 
+def _user_bytes_used(db: Session, user_id: str) -> int:
+    """用户 drive 已占用字节数（含已进回收站、尚未被 GC 物理删除的文件）。"""
+    total = (
+        db.query(func.coalesce(func.sum(File.size_bytes), 0))
+        .filter(File.user_id == user_id)
+        .scalar()
+    )
+    return int(total or 0)
+
+
 def _safe_rel_path(path: str) -> str:
     """Reject absolute paths and '..' — the model must never choose a
     target outside the user's own drive root (plan p10)."""
@@ -257,6 +268,18 @@ class LocalDriveConnector(Connector):
             )
             if existing is not None:
                 return {"path": existing.name, "file_id": existing.id, "deduped": True}
+            # 配额：单文件上限 + 每用户总量。回收站里的文件仍占磁盘，
+            # 所以这里统计所有行（含已 trash 未 GC 的），避免「删了还在写」。
+            size = len(content.encode("utf-8"))
+            if size > settings.max_file_bytes:
+                raise ConnectorError(
+                    f"file too large: {size} bytes > max_file_bytes {settings.max_file_bytes}"
+                )
+            used = _user_bytes_used(self.db, self.user_id)
+            if used + size > settings.drive_user_quota_bytes:
+                raise ConnectorError(
+                    f"drive quota exceeded: {used + size} > {settings.drive_user_quota_bytes}"
+                )
             physical = self._physical(rel)
             physical.parent.mkdir(parents=True, exist_ok=True)
             physical.write_text(content, encoding="utf-8")

@@ -47,9 +47,12 @@ def upgrade() -> None:
         sa.Column("prompt", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        # 唯一约束直接写在建表语句里：SQLite 不支持 ALTER TABLE ADD CONSTRAINT，
+        # 原来单独 op.create_unique_constraint 会让 `alembic upgrade head`
+        # 在 SQLite（dev/CI）上直接抛 NotImplementedError。
+        sa.UniqueConstraint("user_id", "source_key", name="uq_ideas_user_source"),
     )
     op.create_index("ix_ideas_user_id", "ideas", ["user_id"])
-    op.create_unique_constraint("uq_ideas_user_source", "ideas", ["user_id", "source_key"])
     op.create_index("ix_ideas_user_status_created", "ideas", ["user_id", "status", "created_at"])
 
     op.create_table(
@@ -64,9 +67,9 @@ def upgrade() -> None:
         sa.Column("reaction", sa.String(10), nullable=False, server_default="none"),
         sa.Column("published_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.UniqueConstraint("user_id", "source_key", name="uq_feed_items_user_source"),
     )
     op.create_index("ix_feed_items_user_id", "feed_items", ["user_id"])
-    op.create_unique_constraint("uq_feed_items_user_source", "feed_items", ["user_id", "source_key"])
     op.create_index("ix_feed_items_user_published", "feed_items", ["user_id", "published_at"])
 
 

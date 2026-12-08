@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .compression import JsonGZipMiddleware
+from .config import settings
 from .logging_config import configure_logging
 from .queue import close_queue
 from .routers import (
@@ -28,8 +29,27 @@ configure_logging()
 logger = logging.getLogger("lumen.api")
 
 
+def _validate_production_config() -> None:
+    """生产环境启动即校验，别等到「凭据解不开」才发现。
+
+    CREDENTIALS_FERNET_KEY 缺失时 crypto.py 会在运行时生成一个 dev-only
+    key：能写能读，但**重启后就再也解不开**已存进库里的 IMAP 密码等凭据，
+    而且不会报错，直到用户连不上邮箱。这种错误必须在启动阶段炸掉。
+    """
+    if not settings.is_production:
+        return
+    problems = []
+    if not settings.credentials_fernet_key:
+        problems.append("CREDENTIALS_FERNET_KEY 未设置（重启后已加密凭据将无法解密）")
+    if not settings.jwt_secret or settings.jwt_secret == "dev-only-change-me" or len(settings.jwt_secret) < 32:
+        problems.append("JWT_SECRET 未设置或长度不足 32 位")
+    if problems:
+        raise RuntimeError("生产环境配置不完整 → " + "；".join(problems))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    _validate_production_config()
     logger.info("lumen api starting (phase 5)")
     yield
     close_queue()

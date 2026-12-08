@@ -130,6 +130,19 @@ class Settings(BaseSettings):
     backup_dir: str = "./backups"
     backup_retention_days: int = 7
 
+    # --- Phase 5: 写入配额 ---
+    # 本地优先不等于磁盘无限：browser.fetch 早就有 1 MB 上限，但用户上传、
+    # agent 写文件、建笔记都没有约束，一个失控的 planner 循环就能把盘写爆。
+    max_file_bytes: int = 5_000_000          # 单文件 5 MB
+    drive_user_quota_bytes: int = 200_000_000  # 每用户 drive 总量 200 MB
+
+    # --- Phase 5: 反代/身份相关 ---
+    # 登录、注册、发验证码的限流（每 IP，窗口内次数）。0 = 关闭。
+    login_rate_limit: int = 5      # 每 IP 每 5 分钟
+    login_rate_window: int = 300
+    code_request_rate_limit: int = 3
+    code_request_rate_window: int = 300
+
     @property
     def smtp_configured(self) -> bool:
         return bool(self.smtp_host and self.smtp_user and self.smtp_password and self.smtp_from)

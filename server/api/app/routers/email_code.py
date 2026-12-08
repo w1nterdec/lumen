@@ -14,13 +14,14 @@ import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
 from ..emailer import EmailNotConfiguredError, send_verification_code
 from ..models import AuditLog, EmailCode, User
+from ..ratelimit import code_request_guard
 from ..schemas import EmailCodeRequest, EmailCodeVerifyRequest, TokenResponse
 from ..security import create_access_token, create_refresh_token
 
@@ -57,7 +58,9 @@ def _audit(db: Session, user_id: str | None, action: str, result: str) -> None:
 
 
 @router.post("/request")
-def request_code(payload: EmailCodeRequest, db: Session = Depends(get_db)):
+def request_code(payload: EmailCodeRequest, request: Request, db: Session = Depends(get_db)):
+    # 发码是往外发信：不限流就能被当成邮件轰炸机刷爆 SMTP 配额。
+    code_request_guard(request, payload.email)
     if not settings.smtp_configured:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

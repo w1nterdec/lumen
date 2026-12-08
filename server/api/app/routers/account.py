@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import get_db
 from ..deps import get_current_user, scoped_query
+from .. import revocation
 from ..models import (
     Approval,
     AuditLog,
@@ -258,6 +259,9 @@ def delete_me(
         )
     uid = current_user.id
     email = current_user.email
+
+    # refresh token 全部作废：否则删号后 30 天内旧 token 还能换出新 access token
+    revocation.forget_all(uid)
 
     # Physical files first: the user's whole drive + notes trees.
     for root in (settings.drive_root, settings.notes_root):

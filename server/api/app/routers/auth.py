@@ -4,12 +4,14 @@ TODO (Phase 1): email + verification-code login. No email provider is
 invented here; password auth is the Phase 0 scaffold.
 """
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from .. import revocation
 from ..database import get_db
 from ..deps import get_current_user
 from ..models import AuditLog, User
+from ..ratelimit import login_guard, register_guard
 from ..schemas import LoginRequest, RefreshRequest, RegisterRequest, TokenResponse, UserResponse
 from ..security import (
     REFRESH,
@@ -29,6 +31,7 @@ def _audit(db: Session, user_id: str | None, action: str, result: str) -> None:
 
 
 def _tokens(user: User) -> TokenResponse:
+    # jti 登记在 security.create_refresh_token 内部完成，这里不再重复
     return TokenResponse(
         access_token=create_access_token(user.id),
         refresh_token=create_refresh_token(user.id),
@@ -36,7 +39,8 @@ def _tokens(user: User) -> TokenResponse:
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+    register_guard(request)
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="email already registered")
     user = User(email=payload.email, password_hash=hash_password(payload.password), nickname=payload.nickname)
@@ -48,7 +52,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    login_guard(request, payload.email)
     user = db.query(User).filter(User.email == payload.email).first()
     if user is None or not verify_password(payload.password, user.password_hash):
         _audit(db, user.id if user else None, "login", "failed")
@@ -63,9 +68,19 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
         data = decode_token(payload.refresh_token, REFRESH)
     except jwt.PyJWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid or expired refresh token")
+
+    # 吊销校验：在册才放行；Redis 不可用时 is_active 返回 None，按放行处理。
+    jti = data.get("jti")
+    active = revocation.is_active(jti) if jti else None
+    if active is False:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="refresh token has been revoked")
+
     user = db.query(User).filter(User.id == data["sub"]).first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="user not found")
+
+    if jti and active is True:
+        revocation.forget(jti)  # 旋转：旧 token 只能用一次
     return _tokens(user)
 
 

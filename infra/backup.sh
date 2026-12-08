@@ -96,8 +96,25 @@ EOF
 
 ARCHIVE="$BACKUP_DIR/lumen-backup-$TS.tar.gz"
 tar -czf "$ARCHIVE" -C "$STAGE" .
+
+# 备份里是全部用户的全部数据（数据库 dump + drive + notes），明文落盘等于把
+# "本地优先"的隐私卖点在备份环节丢掉。设置 BACKUP_AGE_RECIPIENT 就会用 age
+# 加密（age 是单二进制、无密钥服务器的对称/公钥加密工具）：
+#   BACKUP_AGE_RECIPIENT=age1... ./infra/backup.sh
+# 解密：age -d -i key.txt lumen-backup-*.tar.gz.age | tar -xzf -
+if [ -n "${BACKUP_AGE_RECIPIENT:-}" ]; then
+  if ! command -v age >/dev/null 2>&1; then
+    echo "BACKUP_AGE_RECIPIENT 已设置但找不到 age 命令；请先安装 age 或取消该变量" >&2
+    exit 1
+  fi
+  age -r "$BACKUP_AGE_RECIPIENT" -o "$ARCHIVE.age" "$ARCHIVE"
+  shred -u "$ARCHIVE" 2>/dev/null || rm -f "$ARCHIVE"
+  ARCHIVE="$ARCHIVE.age"
+  echo "Backup encrypted → $ARCHIVE"
+fi
 echo "backup written: $ARCHIVE ($(du -h "$ARCHIVE" | cut -f1))"
 
 # Retention: prune archives older than BACKUP_RETENTION_DAYS.
-find "$BACKUP_DIR" -maxdepth 1 -name 'lumen-backup-*.tar.gz' -type f -mtime "+$BACKUP_RETENTION_DAYS" -delete || true
+# 同时匹配明文与加密备份（age 产物是 .tar.gz.age）
+find "$BACKUP_DIR" -maxdepth 1 \( -name 'lumen-backup-*.tar.gz' -o -name 'lumen-backup-*.tar.gz.age' \) -type f -mtime "+$BACKUP_RETENTION_DAYS" -delete || true
 echo "backup done."

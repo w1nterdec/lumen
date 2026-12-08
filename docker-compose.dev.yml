@@ -1,0 +1,13 @@
+# 开发/局域网调试用的覆盖配置。
+#
+# 生产：docker compose up -d
+#        （API 不映射端口，只经 Caddy 的 80/443 访问）
+# 调试：docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#        （把 8000 映射到本机，手机可经电脑局域网 IP 直连）
+#
+# 绑定在 127.0.0.1 而不是 0.0.0.0：即使忘了关，也不会把未鉴权的 API
+# 暴露到公网。要走手机直连时，把下面改成 "<你的局域网 IP>:8000:8000"。
+services:
+  api:
+    ports:
+      - "127.0.0.1:8000:8000"

@@ -16,6 +16,7 @@ persisted before streaming starts; the assistant message is persisted
 after the stream ends, so a disconnect mid-stream never loses the user
 message and the assistant reply can be re-read from history.
 """
+import asyncio
 import json
 from typing import Optional
 
@@ -214,8 +215,18 @@ async def send_message(
         try:
             full = ""
             usage = None
+            # 首 token 前的几秒到几十秒连接完全静默，Caddy / 运营商 NAT
+            # 会判定连接死亡而断开。每 15 秒发一行 SSE 注释（客户端天然忽略）。
+            agen = client.stream_chat(model, context)
             try:
-                async for delta, chunk_usage in client.stream_chat(model, context):
+                while True:
+                    try:
+                        delta, chunk_usage = await asyncio.wait_for(agen.__anext__(), timeout=15)
+                    except StopAsyncIteration:
+                        break
+                    except asyncio.TimeoutError:
+                        yield ": ping\n\n"
+                        continue
                     if delta:
                         full += delta
                         yield _sse({"type": "delta", "content": delta})
@@ -224,6 +235,13 @@ async def send_message(
             except Exception as exc:  # model/network failure mid-stream
                 yield _sse({"type": "error", "detail": f"model request failed: {exc}"})
                 return
+            finally:
+                aclose = getattr(agen, "aclose", None)
+                if aclose is not None:
+                    try:
+                        await aclose()
+                    except Exception:  # noqa: BLE001 — 关闭失败不影响已发出的内容
+                        pass
 
             # Persist the assistant reply + meter the call.
             conv2 = (

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import bcrypt
 import jwt
 
+from . import revocation
 from .config import settings
 
 ACCESS = "access"
@@ -28,24 +29,36 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def _make_token(user_id: str, token_type: str, expires: timedelta) -> str:
+def _make_token(user_id: str, token_type: str, expires: timedelta) -> tuple[str, str]:
+    """返回 (token, jti)。jti 交给调用方决定是否登记/吊销。"""
     now = datetime.now(timezone.utc)
+    jti = secrets.token_hex(16)
     payload = {
         "sub": user_id,
         "type": token_type,
-        "jti": secrets.token_hex(16),
+        "jti": jti,
         "iat": now,
         "exp": now + expires,
     }
-    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm), jti
 
 
 def create_access_token(user_id: str) -> str:
-    return _make_token(user_id, ACCESS, timedelta(minutes=settings.access_token_expire_minutes))
+    token, _ = _make_token(user_id, ACCESS, timedelta(minutes=settings.access_token_expire_minutes))
+    return token
 
 
 def create_refresh_token(user_id: str) -> str:
-    return _make_token(user_id, REFRESH, timedelta(days=settings.refresh_token_expire_days))
+    """签发 refresh token，并**就地登记 jti**。
+
+    登记放在这里而不是各个路由里，是因为签发点不止一处（密码登录 +
+    邮箱验证码登录），漏一处那条路径的 token 就永远处于「不在册」状态，
+    刷新时会被当成已吊销。
+    """
+    ttl = timedelta(days=settings.refresh_token_expire_days)
+    token, jti = _make_token(user_id, REFRESH, ttl)
+    revocation.remember(jti, user_id, int(ttl.total_seconds()))
+    return token
 
 
 def decode_token(token: str, expected_type: str) -> dict:

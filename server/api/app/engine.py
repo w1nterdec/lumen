@@ -34,6 +34,7 @@ from .connectors import (
     action_spec,
     get_connector,
 )
+from .queue import enqueue_task
 from .models import (
     Approval,
     ApprovalDecision,
@@ -342,8 +343,19 @@ def run_task(db: Session, task_id: str) -> Task:
     if task.status in (TaskStatus.suspended, TaskStatus.failed):
         raise IllegalTransition(f"task {task.id} is {task.status.value}; resume it first")
     if task.status == TaskStatus.queued:
-        task.status = TaskStatus.running
+        # 原子认领：check-then-act 会让两个执行者（API 同步跑 + worker /
+        # 双击 approve / run-now 与轮询）都通过检查，导致同一任务双跑、
+        # 读步骤重复执行、token 重复计费。只有真正把状态从 queued 改成
+        # running 的那一方继续，rowcount==0 说明已被别人抢走。
+        claimed = (
+            db.query(Task)
+            .filter(Task.id == task.id, Task.status == TaskStatus.queued)
+            .update({Task.status: TaskStatus.running}, synchronize_session=False)
+        )
         db.commit()
+        db.refresh(task)
+        if claimed == 0:
+            return task
 
     steps = (
         db.query(TaskStep)
@@ -460,7 +472,11 @@ def decide_approval(db: Session, approval: Approval, user_id: str, approve: bool
     if approve:
         if task.status == TaskStatus.awaiting_approval:
             transition_task(db, task, TaskStatus.queued)
-            run_task(db, task.id)
+            # 不同步执行：批准后的步骤可能包含模型调用，同步跑会让这个
+            # HTTP 请求挂几十秒甚至超时，前端表现为「点了批准没反应」。
+            # 交给 worker；Redis 不可用时才退回进程内执行（queue 有断路器）。
+            if not enqueue_task(task.id):
+                run_task(db, task.id)
     else:
         if remember_reject:
             db.add(Memory(user_id=user_id, content=_dump_json({

@@ -6,14 +6,26 @@ key, so repeated calls upsert instead of duplicating rows. This is
 what replaces the prototype's fake "812 / 1000" numbers: the /usage
 endpoint only ever reports rows that were actually recorded.
 """
-from datetime import date
+from datetime import datetime, timezone
 from typing import Optional
 
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import UsageRecord
 from .openrouter import ChatUsage
+
+
+def utc_day() -> str:
+    """The billing day is the **UTC** day (README + plan p10 promise it).
+
+    `date.today()` reads the server's local zone, so with TZ=Asia/Shanghai
+    every record after 08:00 local lands on "tomorrow" and a user's evening
+    calls are billed against the next day's cap.
+    """
+    return datetime.now(timezone.utc).date().isoformat()
 
 
 class UsageCapExceeded(Exception):
@@ -22,14 +34,19 @@ class UsageCapExceeded(Exception):
 
 
 def daily_tokens_used(db: Session, user_id: str, day: str | None = None) -> int:
-    """Prompt + completion tokens recorded for this user today."""
-    day = day or date.today().isoformat()
-    rows = (
-        db.query(UsageRecord)
+    """Prompt + completion tokens recorded for this user today.
+
+    Runs once before *every* model call, so it must be one aggregate query —
+    pulling today's rows into Python to `sum()` them grows with usage and
+    was the hot path in the cap check.
+    """
+    day = day or utc_day()
+    total = (
+        db.query(func.coalesce(func.sum(UsageRecord.tokens_in + UsageRecord.tokens_out), 0))
         .filter(UsageRecord.user_id == user_id, UsageRecord.date == day)
-        .all()
+        .scalar()
     )
-    return sum(r.tokens_in + r.tokens_out for r in rows)
+    return int(total or 0)
 
 
 def check_daily_cap(db: Session, user_id: str) -> None:
@@ -63,29 +80,39 @@ def record_usage(
     if usage is not None:
         prompt_tokens = usage.prompt_tokens
         completion_tokens = usage.completion_tokens
-    today = date.today().isoformat()
-    row = (
-        db.query(UsageRecord)
-        .filter(
-            UsageRecord.user_id == user_id,
-            UsageRecord.date == today,
-            UsageRecord.model == model,
-            UsageRecord.kind == kind,
-        )
-        .first()
+    today = utc_day()
+    key = (
+        UsageRecord.user_id == user_id,
+        UsageRecord.date == today,
+        UsageRecord.model == model,
+        UsageRecord.kind == kind,
     )
-    if row is None:
-        row = UsageRecord(
+    inc = {
+        UsageRecord.calls: UsageRecord.calls + 1,
+        UsageRecord.tokens_in: UsageRecord.tokens_in + max(0, int(prompt_tokens)),
+        UsageRecord.tokens_out: UsageRecord.tokens_out + max(0, int(completion_tokens)),
+    }
+
+    # 原子自增：原来是「查一行 → 改内存 → commit」，两个并发请求都读到
+    # 同一行会丢更新；行不存在时两个请求都 INSERT，唯一约束让其中一个 500。
+    if db.query(UsageRecord).filter(*key).update(inc, synchronize_session=False) == 0:
+        db.add(UsageRecord(
             user_id=user_id, date=today, model=model, kind=kind,
-            calls=0, tokens_in=0, tokens_out=0,
-        )
-        db.add(row)
-    row.calls += 1
-    row.tokens_in += max(0, int(prompt_tokens))
-    row.tokens_out += max(0, int(completion_tokens))
-    db.commit()
-    db.refresh(row)
-    return row
+            calls=1,
+            tokens_in=max(0, int(prompt_tokens)),
+            tokens_out=max(0, int(completion_tokens)),
+        ))
+        try:
+            db.commit()
+        except IntegrityError:
+            # 并发下别人先插进去了：回滚后改成自增，不算失败。
+            db.rollback()
+            db.query(UsageRecord).filter(*key).update(inc, synchronize_session=False)
+            db.commit()
+    else:
+        db.commit()
+
+    return db.query(UsageRecord).filter(*key).first()
 
 
 def estimate_tokens(text: str) -> int:
